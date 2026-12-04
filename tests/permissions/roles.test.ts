@@ -8,6 +8,7 @@ const WRITES: Permission[] = [
   "users.manage",
   "customers.write",
   "items.write",
+  "quotations.write",
   "sales-orders.write",
   "invoices.write",
   "atw-dr.write",
@@ -19,13 +20,20 @@ const WRITES: Permission[] = [
   "receiving-reports.write",
   "warehouses.write",
   "variances.write",
+  "imports.manage",
 ];
 
 const EXPECTED: Record<UserRole, Permission[]> = {
   admin: [...ALL_PERMISSIONS],
   sales: [
+    "customers.read",
+    "customers.write",
+    "items.read",
+    "items.write",
     "purchase-orders.read",
     "bills-of-lading.read",
+    "quotations.read",
+    "quotations.write",
     "sales-orders.read",
     "sales-orders.write",
     "invoices.read",
@@ -50,6 +58,7 @@ const EXPECTED: Record<UserRole, Permission[]> = {
     "bills-of-lading.read",
     "receiving-reports.read",
     "variances.read",
+    "quotations.read",
     "sales-orders.read",
     "invoices.read",
     "atw-dr.read",
@@ -72,17 +81,29 @@ describe("role permission matrix", () => {
     expect(canAccessModule("admin", "users")).toBe(true);
   });
 
-  it("sales writes SO, invoice, and ATW but not withdrawal slips or users", () => {
+  it("sales writes customers, items, SO, invoice, and ATW but not other master data", () => {
+    expect(can("sales", "customers.read")).toBe(true);
+    expect(can("sales", "customers.write")).toBe(true);
+    expect(can("sales", "items.read")).toBe(true);
+    expect(can("sales", "items.write")).toBe(true);
+    expect(canAccessModule("sales", "customers")).toBe(true);
+    expect(canAccessModule("sales", "items")).toBe(true);
     expect(can("sales", "sales-orders.write")).toBe(true);
     expect(can("sales", "invoices.write")).toBe(true);
     expect(can("sales", "atw-dr.write")).toBe(true);
-    expect(can("sales", "customers.write")).toBe(false);
-    expect(can("sales", "items.write")).toBe(false);
+    expect(can("sales", "suppliers.read")).toBe(false);
+    expect(can("sales", "suppliers.write")).toBe(false);
+    expect(can("sales", "warehouses.read")).toBe(false);
+    expect(can("sales", "warehouses.write")).toBe(false);
+    expect(canAccessModule("sales", "suppliers")).toBe(false);
+    expect(canAccessModule("sales", "warehouses")).toBe(false);
     expect(can("sales", "purchase-orders.read")).toBe(true);
+    expect(can("sales", "purchase-orders.write")).toBe(false);
     expect(can("sales", "bills-of-lading.write")).toBe(false);
     expect(can("sales", "reports.read")).toBe(false);
     expect(can("sales", "withdrawal-slips.write")).toBe(false);
     expect(can("sales", "users.manage")).toBe(false);
+    expect(can("sales", "imports.manage")).toBe(false);
     expect(canAccessModule("sales", "users")).toBe(false);
     expect(can("sales", "inventory.read")).toBe(true);
     expect(can("sales", "inventory.write")).toBe(false);

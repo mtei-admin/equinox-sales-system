@@ -11,7 +11,7 @@ describe("ATW/DR schema", () => {
       invoice_id: invoiceId,
       warehouse_id: warehouseId,
       document_type: "atw",
-      lines: [{ invoice_item_id: lineId, quantity: "4" }],
+      lines: [{ invoice_item_id: lineId, warehouse_id: warehouseId, quantity: "4" }],
     });
     expect(atw.success).toBe(true);
     const dr = atwSchema.safeParse({
@@ -19,7 +19,8 @@ describe("ATW/DR schema", () => {
       warehouse_id: warehouseId,
       document_type: "dr",
       remarks: "Gate 2",
-      lines: [{ invoice_item_id: lineId, quantity: 1 }],
+      delivery_address: "Gate 4",
+      lines: [{ invoice_item_id: lineId, warehouse_id: warehouseId, quantity: 1 }],
     });
     expect(dr.success).toBe(true);
   });
@@ -29,7 +30,7 @@ describe("ATW/DR schema", () => {
       atwSchema.safeParse({
         invoice_id: invoiceId,
         document_type: "atw",
-        lines: [{ invoice_item_id: lineId, quantity: 1 }],
+        lines: [{ invoice_item_id: lineId, warehouse_id: warehouseId, quantity: 1 }],
       }).success,
     ).toBe(false);
   });
@@ -45,7 +46,7 @@ describe("ATW/DR schema", () => {
       atwSchema.safeParse({
         invoice_id: invoiceId,
         document_type: "packing",
-        lines: [{ invoice_item_id: lineId, quantity: 1 }],
+        lines: [{ invoice_item_id: lineId, warehouse_id: warehouseId, quantity: 1 }],
       }).success,
     ).toBe(false);
     expect(

@@ -116,9 +116,10 @@ begin
   );
 
   perform public._phase1_record(
-    'indexes', 'one active WS per ATW',
-    exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'withdrawal_slips_one_active_per_atw'),
-    'withdrawal_slips_one_active_per_atw'
+    'indexes', 'ATW line warehouse index',
+    exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'atw_document_items_warehouse_item_idx')
+      and not exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'withdrawal_slips_one_active_per_atw'),
+    'atw_document_items_warehouse_item_idx'
   );
 
   perform public._phase1_record(
@@ -162,7 +163,8 @@ begin
 
   perform public._phase1_record(
     'numbering', 'document_sequences rows',
-    (select count(*) from public.document_sequences) = 8
+    (select count(*) from public.document_sequences) = 9
+      and exists (select 1 from public.document_sequences where doc_type = 'quotation')
       and exists (select 1 from public.document_sequences where doc_type = 'sales_order')
       and exists (select 1 from public.document_sequences where doc_type = 'atw')
       and exists (select 1 from public.document_sequences where doc_type = 'withdrawal_slip')
@@ -172,7 +174,7 @@ begin
       and exists (select 1 from public.document_sequences where doc_type = 'bill_of_lading')
       and exists (select 1 from public.document_sequences where doc_type = 'receiving_report')
       and not exists (select 1 from public.document_sequences where doc_type = 'invoice'),
-    'SO/ATW/WS/ADJ; invoice is typed'
+    'PQ/SO/ATW/WS/ADJ; invoice is typed'
   );
 
   perform public._phase1_record(
@@ -362,15 +364,14 @@ begin
     quantity, amount, total_amount
   ) values (ws, ati, invi, soi, it, 1, 10, 10);
 
-  begin
-    insert into public.withdrawal_slips (
-      ws_number, atw_id, invoice_id, sales_order_id, customer_id, customer_name, order_date
-    ) values ('WS-2026-9002', atw, inv, so, cust, 'Constraint Customer', current_date);
-    perform public._phase1_record('constraints', 'one active WS per ATW', false, 'second active WS accepted');
-  exception
-    when unique_violation then
-      perform public._phase1_record('constraints', 'one active WS per ATW', true, sqlerrm);
-  end;
+  insert into public.withdrawal_slips (
+    ws_number, atw_id, invoice_id, sales_order_id, customer_id, customer_name, order_date
+  ) values ('WS-2026-9002', atw, inv, so, cust, 'Constraint Customer', current_date);
+  perform public._phase1_record(
+    'constraints', 'partial WS can share an ATW',
+    true,
+    'second slip header inserted; quantity is limited on the line'
+  );
 
   update public.withdrawal_slips set status = 'cancelled' where id = ws;
   insert into public.withdrawal_slips (

@@ -18,7 +18,7 @@ export default async function EditWithdrawalSlipPage({ params }: { params: Promi
     <>
       <PageHeader
         title={`Edit ${slip.ws_number}`}
-        description="Draft only. Line quantities stay equal to the ATW/DR. Remarks can be updated."
+        description="Draft only. Quantity is fixed after the slip is saved. Remarks can be updated."
         actions={<SecondaryLink href={`/withdrawal-slips/${slip.id}`}>Cancel</SecondaryLink>}
       />
       <WithdrawalSlipForm
@@ -37,6 +37,7 @@ export default async function EditWithdrawalSlipPage({ params }: { params: Promi
           uom: line.uom,
           unit_price: priceByItem.get(line.atw_item_id) ?? (line.quantity ? line.amount / line.quantity : 0),
           quantity: line.quantity,
+          warehouse_id: slip.warehouse_id,
         }))}
       />
     </>

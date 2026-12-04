@@ -45,7 +45,7 @@ function lineFromItem(item: ItemRow): LineDraft {
   };
 }
 
-function lineFromSaved(line: SalesOrderItemRow): LineDraft {
+function lineFromSaved(line: Pick<SalesOrderItemRow, "item_id" | "quantity" | "unit_price" | "uom" | "model" | "serial_no" | "barcode" | "description">): LineDraft {
   return {
     item_id: line.item_id,
     quantity: Number(line.quantity),
@@ -65,13 +65,21 @@ export function SalesOrderForm({
   employees,
   currentUserId,
   order,
+  persist,
+  savedPath,
+  footnote,
 }: {
   customers: CustomerRow[];
   items: ItemRow[];
   stock?: { item_id: string; available: number }[];
   employees: Pick<UserRow, "id" | "full_name" | "username">[];
   currentUserId: string;
-  order?: SalesOrderRow & { sales_order_items: SalesOrderItemRow[] };
+  order?: (SalesOrderRow | { id: string; customer_id: string; delivery_address: string | null; order_date: string; term: string | null; reference_no: string | null; order_type: string | null; sales_employee_id: string | null; remarks: string | null }) & {
+    sales_order_items: Pick<SalesOrderItemRow, "item_id" | "quantity" | "unit_price" | "uom" | "model" | "serial_no" | "barcode" | "description">[];
+  };
+  persist?: (formData: FormData) => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
+  savedPath?: (id: string) => string;
+  footnote?: string;
 }) {
   const router = useRouter();
   const editing = Boolean(order);
@@ -135,13 +143,13 @@ export function SalesOrderForm({
     }
     const body = new FormData();
     body.set("payload", JSON.stringify(editing ? { ...parsed.data, id: order?.id } : parsed.data));
-    const result = await saveSalesOrder(body);
+    const result = await (persist ?? saveSalesOrder)(body);
     if (!result.ok) {
       setError(result.error);
       setPending(false);
       return;
     }
-    router.push(`/sales-orders/${result.id}`);
+    router.push((savedPath ?? ((id: string) => `/sales-orders/${id}`))(result.id));
     router.refresh();
   }
 
@@ -265,10 +273,8 @@ export function SalesOrderForm({
             </table>
           </div>
           <p className="mt-3 text-sm text-eq-slate">
-            Unit price and UOM are entered on the line. Amount = quantity × unit price. Opening the order commits
-            the quantity even when available is short. Available can go negative. The commitment is assigned to a
-            warehouse when the ATW/DR source warehouse is confirmed. A withdrawal slip can issue only that warehouse
-            allocation, and only up to on-hand stock there.
+            {footnote ??
+              "Unit price and UOM are entered on the line. Amount = quantity × unit price. Opening the order commits the quantity even when available is short. Available can go negative. The commitment is assigned to a warehouse when the ATW/DR source warehouse is confirmed. A withdrawal slip can issue only that warehouse allocation, and only up to on-hand stock there."}
           </p>
         </div>
 

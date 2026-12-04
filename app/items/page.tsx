@@ -1,4 +1,4 @@
-import { Card, PageHeader, PrimaryLink } from "@/components/page-header";
+import { Card, PageHeader, PrimaryLink, SecondaryLink } from "@/components/page-header";
 import { DataTable, EmptyState } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { Can } from "@/components/can";
@@ -21,9 +21,14 @@ export default async function ItemsPage({
         title="Items"
         description="Catalog items. Serial and barcode can be adjusted on the sales order line."
         actions={
-          <Can permission="items.write">
-            <PrimaryLink href="/items/new">New item</PrimaryLink>
-          </Can>
+          <>
+            <Can permission="imports.manage">
+              <SecondaryLink href="/items/import">Import</SecondaryLink>
+            </Can>
+            <Can permission="items.write">
+              <PrimaryLink href="/items/new">New item</PrimaryLink>
+            </Can>
+          </>
         }
       />
       <Card>

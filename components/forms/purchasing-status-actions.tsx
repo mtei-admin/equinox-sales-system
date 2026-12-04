@@ -162,6 +162,7 @@ export function ResolveDiscrepancyForm({ id, reportId }: { id: string; reportId:
   const refresh = useRefresh();
   const [status, setStatus] = useState("accepted");
   const [remarks, setRemarks] = useState("");
+  const [quantity, setQuantity] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -173,6 +174,7 @@ export function ResolveDiscrepancyForm({ id, reportId }: { id: string; reportId:
     formData.set("report_id", reportId);
     formData.set("status", status);
     formData.set("remarks", remarks);
+    formData.set("quantity", quantity);
     const result = await resolveDiscrepancy(formData);
     if (!result.ok) {
       setError(result.error);
@@ -195,6 +197,8 @@ export function ResolveDiscrepancyForm({ id, reportId }: { id: string; reportId:
       <button type="button" disabled={pending} className="rounded-md border border-eq-line px-3 py-2 text-sm" onClick={onSubmit}>
         {pending ? "Saving..." : "Resolve"}
       </button>
+      <input className={`${inputClassName} sm:col-span-3`} type="number" min="0.01" step="0.01" placeholder="Quantity to approve (blank uses the full variance)" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
+      <p className="sm:col-span-3 text-xs text-eq-slate">For damaged units, Replacement expected creates one linked bill of lading. Incoming increases by that quantity, and on hand increases only when that bill is received. Accepting a damaged variance does not take units off hold.</p>
       {error ? <p className="sm:col-span-3 text-sm text-red-700">{error}</p> : null}
     </div>
   );

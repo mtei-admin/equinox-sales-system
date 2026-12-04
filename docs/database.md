@@ -11,7 +11,8 @@ Money and quantity: `numeric(14,2)`.
 See field map in the previous revision; locked choices:
 
 - `public.users` (not `profiles`): `username`, `full_name`, `department` (text), `role`, `status` (`active`/`inactive`). PK = `auth.users.id`. No password.
-- `customers`: `name`, `billing_address`, `tin_number`, `status`, `contact_person`, `contact_number`.
+- `customers`: `name`, `billing_address`, `delivery_address`, `tin_number`, `status`, `contact_person`, `contact_number`, `payment_term`, `payment_term_custom`, `reactivated_at`. Repeatable numbers live in `customer_contact_numbers`.
+- `master_import_batches`: one stored result per customer or item workbook payload so an administrator can retry the same import without creating a second copy.
 - `items`: `name`, `description`, `brand`, `model`, `serial_no`, `barcode`. Catalog model (D7). No stock column on the item; on-hand is computed from `inventory_movements`.
 - `warehouses`: DAVAO (MAIN) is the default warehouse. The original Main row is inactive. `warehouse_id` is stored on inventory movements and on receiving reports and withdrawal slips.
 - `inventory_adjustments` + `inventory_adjustment_items`: `ADJ-YYYY-NNNN`; status `draft` / `posted` / `cancelled`; line `direction` `increase` \| `decrease`.

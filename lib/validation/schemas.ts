@@ -126,6 +126,37 @@ export const receivingLineSchema = z.object({
   accept_excess: z.boolean().optional(),
   record_short: z.boolean().optional(),
   remarks: z.string().trim().max(500).optional().or(z.literal("")),
+  units: z.array(z.object({
+    identifier: z.string().trim().min(1).max(80),
+    identifier_kind: z.enum(["manufacturer_serial", "internal_barcode"]).optional(),
+  })).optional(),
+}).superRefine((line, ctx) => {
+  const units = line.units ?? [];
+  const keys = units.map((unit) => unit.identifier.trim().toLowerCase());
+  if (line.damaged_qty > 0 && (!Number.isInteger(line.damaged_qty) || units.length !== line.damaged_qty)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Each damaged unit needs a barcode or serial", path: ["units"] });
+  }
+  if (new Set(keys).size !== keys.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Each damaged unit needs its own barcode or serial", path: ["units"] });
+  }
+});
+
+export const bolShortageSchema = z.object({
+  bol_item_id: z.string().uuid(),
+  quantity: z.coerce.number().positive("Shortage quantity must be greater than 0"),
+  remarks: z.string().trim().min(1, "Remarks are required").max(500),
+});
+
+export const shortageSettlementSchema = z.object({
+  id: z.string().uuid(),
+  quantity: z.coerce.number().positive("Enter the shortage quantity to settle"),
+  remarks: z.string().trim().min(1, "Remarks are required").max(500),
+  confirm: z.string().refine((value) => value === "yes", "Confirm the settlement quantity"),
+});
+
+export const returnDamagedSchema = z.object({
+  identifiers: z.array(z.string().trim().min(1).max(80)).min(1, "Enter the barcode or serial to return"),
+  remarks: z.string().trim().min(1, "Remarks are required").max(500),
 });
 
 export const receivingReportSchema = z.object({
@@ -145,15 +176,26 @@ export const receivingReportSchema = z.object({
   lines: z.array(receivingLineSchema).min(1),
 });
 
-export const customerSchema = z.object({
-  name: z.string().trim().min(2).max(160),
-  billing_address: z.string().trim().max(500).optional().or(z.literal("")),
-  tin_number: z.string().trim().max(40).optional().or(z.literal("")),
-  contact_person: z.string().trim().max(120).optional().or(z.literal("")),
-  contact_number: z.string().trim().max(40).optional().or(z.literal("")),
-  contact_numbers: z.array(z.string().trim().max(40, "Contact number is too long")).optional(),
-  status: z.enum(["active", "inactive"]).default("active"),
-});
+export const PAYMENT_TERMS = ["COD", "15 DAYS", "30 DAYS", "45 DAYS", "60 DAYS", "CUSTOM"] as const;
+
+export const customerSchema = z
+  .object({
+    name: z.string().trim().min(2).max(160),
+    billing_address: z.string().trim().max(500).optional().or(z.literal("")),
+    delivery_address: z.string().trim().max(500).optional().or(z.literal("")),
+    tin_number: z.string().trim().max(40).optional().or(z.literal("")),
+    contact_person: z.string().trim().max(120).optional().or(z.literal("")),
+    contact_number: z.string().trim().max(40).optional().or(z.literal("")),
+    contact_numbers: z.array(z.string().trim().max(40, "Contact number is too long")).optional(),
+    payment_term: z.enum(PAYMENT_TERMS).optional().or(z.literal("")),
+    payment_term_custom: z.string().trim().max(80).optional().or(z.literal("")),
+    status: z.enum(["active", "inactive"]).default("active"),
+  })
+  .superRefine((data, ctx) => {
+    if (data.payment_term === "CUSTOM" && !data.payment_term_custom?.trim()) {
+      ctx.addIssue({ code: "custom", message: "Enter the custom term", path: ["payment_term_custom"] });
+    }
+  });
 
 export const itemSchema = z.object({
   name: z.string().trim().min(2).max(160),
@@ -216,10 +258,12 @@ export const atwSchema = z.object({
   invoice_id: z.string().uuid("Select an invoice"),
   warehouse_id: z.string().uuid("Select a warehouse"),
   document_type: z.enum(["atw", "dr"]).default("atw"),
+  delivery_address: optionalText,
   remarks: optionalText,
   lines: z.array(
     z.object({
       invoice_item_id: z.string().uuid(),
+      warehouse_id: z.string().uuid("Select a warehouse"),
       quantity: qty,
     }),
   ).min(1, "At least one line is required"),

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { AuthError, assertPermission } from "@/lib/auth/guards";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { contactList, customerRecord, itemRecord } from "@/lib/master-data/records";
 import { customerSchema, itemSchema } from "@/lib/validation/schemas";
 
 export type MasterDataResult = { ok: true } | { ok: false; error: string };
@@ -12,15 +13,16 @@ function denied(err: unknown): MasterDataResult {
   throw err;
 }
 
-function emptyToNull(value: string | undefined) {
-  return value ? value : null;
+function missingCustomerColumn(message: string) {
+  return /schema cache|column .* does not exist/i.test(message);
 }
 
-function contactList(data: { contact_numbers?: string[]; contact_number?: string }) {
-  const listed = (data.contact_numbers ?? []).map((value) => value.trim()).filter(Boolean);
-  if (listed.length > 0) return listed;
-  const single = data.contact_number?.trim();
-  return single ? [single] : [];
+function legacyCustomerFields<T extends Record<string, unknown>>(fields: T) {
+  const copy = { ...fields };
+  delete copy.delivery_address;
+  delete copy.payment_term;
+  delete copy.payment_term_custom;
+  return copy;
 }
 
 async function replaceContactNumbers(
@@ -47,10 +49,13 @@ export async function createCustomer(formData: FormData): Promise<MasterDataResu
   const parsed = customerSchema.safeParse({
     name: formData.get("name"),
     billing_address: formData.get("billing_address") || "",
+    delivery_address: formData.get("delivery_address") || "",
     tin_number: formData.get("tin_number") || "",
     contact_person: formData.get("contact_person") || "",
     contact_number: formData.get("contact_number") || "",
     contact_numbers: formData.getAll("contact_numbers").map(String),
+    payment_term: formData.get("payment_term") || "",
+    payment_term_custom: formData.get("payment_term_custom") || "",
     status: formData.get("status") || "active",
   });
   if (!parsed.success) {
@@ -59,16 +64,16 @@ export async function createCustomer(formData: FormData): Promise<MasterDataResu
 
   const numbers = contactList(parsed.data);
   const supabase = await createServerSupabaseClient();
-  const { data: created, error } = await supabase.from("customers").insert({
-    name: parsed.data.name,
-    billing_address: emptyToNull(parsed.data.billing_address),
-    tin_number: emptyToNull(parsed.data.tin_number),
-    contact_person: emptyToNull(parsed.data.contact_person),
-    contact_number: numbers[0] ?? null,
-    status: parsed.data.status,
+  const fields = {
+    ...customerRecord(parsed.data, numbers),
     created_by: profile.id,
     updated_by: profile.id,
-  }).select("id").single();
+  };
+  let createdResult = await supabase.from("customers").insert(fields).select("id").single();
+  if (createdResult.error && missingCustomerColumn(createdResult.error.message)) {
+    createdResult = await supabase.from("customers").insert(legacyCustomerFields(fields)).select("id").single();
+  }
+  const { data: created, error } = createdResult;
   if (error) return { ok: false, error: error.message };
   const contactError = await replaceContactNumbers(supabase, created.id, numbers);
   if (contactError) return { ok: false, error: contactError };
@@ -88,10 +93,13 @@ export async function updateCustomer(formData: FormData): Promise<MasterDataResu
   const parsed = customerSchema.safeParse({
     name: formData.get("name"),
     billing_address: formData.get("billing_address") || "",
+    delivery_address: formData.get("delivery_address") || "",
     tin_number: formData.get("tin_number") || "",
     contact_person: formData.get("contact_person") || "",
     contact_number: formData.get("contact_number") || "",
     contact_numbers: formData.getAll("contact_numbers").map(String),
+    payment_term: formData.get("payment_term") || "",
+    payment_term_custom: formData.get("payment_term_custom") || "",
     status: formData.get("status") || "active",
   });
   if (!id) return { ok: false, error: "Customer is required" };
@@ -101,20 +109,15 @@ export async function updateCustomer(formData: FormData): Promise<MasterDataResu
 
   const numbers = contactList(parsed.data);
   const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase
-    .from("customers")
-    .update({
-      name: parsed.data.name,
-      billing_address: emptyToNull(parsed.data.billing_address),
-      tin_number: emptyToNull(parsed.data.tin_number),
-      contact_person: emptyToNull(parsed.data.contact_person),
-      contact_number: numbers[0] ?? null,
-      status: parsed.data.status,
-      updated_by: profile.id,
-    })
-    .eq("id", id)
-    .select("id")
-    .maybeSingle();
+  const fields = {
+    ...customerRecord(parsed.data, numbers),
+    updated_by: profile.id,
+  };
+  let updated = await supabase.from("customers").update(fields).eq("id", id).select("id").maybeSingle();
+  if (updated.error && missingCustomerColumn(updated.error.message)) {
+    updated = await supabase.from("customers").update(legacyCustomerFields(fields)).eq("id", id).select("id").maybeSingle();
+  }
+  const { data, error } = updated;
   if (error) return { ok: false, error: error.message };
   if (!data) return { ok: false, error: "Customer not found" };
   const contactError = await replaceContactNumbers(supabase, id, numbers);
@@ -147,13 +150,7 @@ export async function createItem(formData: FormData): Promise<MasterDataResult> 
 
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase.from("items").insert({
-    name: parsed.data.name,
-    description: emptyToNull(parsed.data.description),
-    brand: emptyToNull(parsed.data.brand),
-    model: emptyToNull(parsed.data.model),
-    serial_no: emptyToNull(parsed.data.serial_no),
-    barcode: emptyToNull(parsed.data.barcode),
-    status: parsed.data.status,
+    ...itemRecord(parsed.data),
     created_by: profile.id,
     updated_by: profile.id,
   });
@@ -189,13 +186,7 @@ export async function updateItem(formData: FormData): Promise<MasterDataResult> 
   const { data, error } = await supabase
     .from("items")
     .update({
-      name: parsed.data.name,
-      description: emptyToNull(parsed.data.description),
-      brand: emptyToNull(parsed.data.brand),
-      model: emptyToNull(parsed.data.model),
-      serial_no: emptyToNull(parsed.data.serial_no),
-      barcode: emptyToNull(parsed.data.barcode),
-      status: parsed.data.status,
+      ...itemRecord(parsed.data),
       updated_by: profile.id,
     })
     .eq("id", id)

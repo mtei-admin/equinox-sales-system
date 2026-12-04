@@ -12,8 +12,10 @@ const lanOrigins = Array.from(
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   allowedDevOrigins: lanOrigins,
+  serverExternalPackages: ["exceljs"],
   experimental: {
     serverActions: {
+      bodySizeLimit: "4mb",
       allowedOrigins: [...lanOrigins.map((host) => `${host}:3002`), "localhost:3002"],
     },
   },

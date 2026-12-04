@@ -1,6 +1,7 @@
 export type UserRole = "admin" | "sales" | "warehouse" | "accounting";
 export type MasterStatus = "active" | "inactive";
 export type SoStatus = "draft" | "open" | "closed" | "cancelled";
+export type QuotationStatus = "draft" | "converted";
 export type InvoiceStatus = "draft" | "posted" | "cancelled";
 export type AtwStatus = "draft" | "released" | "cancelled";
 export type WsStatus = "draft" | "issued" | "cancelled";
@@ -54,11 +55,15 @@ export type CustomerRow = {
   id: string;
   name: string;
   billing_address: string | null;
+  delivery_address?: string | null;
   tin_number: string | null;
   status: MasterStatus;
   contact_person: string | null;
   contact_number: string | null;
   contact_numbers?: string[];
+  payment_term?: string | null;
+  payment_term_custom?: string | null;
+  reactivated_at?: string | null;
   created_by: string | null;
   created_at: string;
   updated_by: string | null;
@@ -104,6 +109,46 @@ export type SalesOrderRow = {
   cancelled_by: string | null;
   cancelled_at: string | null;
   cancellation_reason: string | null;
+  quotation_id?: string | null;
+};
+
+export type QuotationRow = {
+  id: string;
+  quotation_number: string;
+  customer_id: string;
+  customer_name: string;
+  delivery_address: string | null;
+  order_date: string;
+  term: string | null;
+  reference_no: string | null;
+  order_type: string | null;
+  sales_employee_id: string | null;
+  sales_employee_name: string | null;
+  total_quantity: number;
+  grand_total: number;
+  status: QuotationStatus;
+  remarks: string | null;
+  sales_order_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_by: string | null;
+  updated_at: string;
+};
+
+export type QuotationItemRow = {
+  id: string;
+  quotation_id: string;
+  item_id: string;
+  model: string | null;
+  serial_no: string | null;
+  barcode: string | null;
+  description: string | null;
+  quantity: number;
+  uom: string;
+  unit_price: number;
+  amount: number;
+  total_amount: number;
+  sort_order: number;
 };
 
 export type SalesOrderItemRow = {
@@ -207,6 +252,7 @@ export type AtwDocumentItemRow = {
   barcode: string | null;
   description: string | null;
   invoice_item_quantity: number;
+  warehouse_id: string;
   quantity: number;
   uom: string;
   unit_price: number;

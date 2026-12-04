@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { AuthError, assertPermission } from "@/lib/auth/guards";
-import { getInvoice } from "@/lib/data/queries";
+import { getCustomer, getInvoice } from "@/lib/data/queries";
 import { cancelAtwDocument, createAtwDocument, releaseAtwDocument } from "@/lib/documents/rpc";
 import { assertCanCreateAtw } from "@/lib/atw/allocation";
 import { atwSchema, cancelDocumentSchema } from "@/lib/validation/schemas";
@@ -27,6 +27,7 @@ export type AtwSource =
       invoice_id: string;
       invoice_number: string;
       customer_name: string;
+      delivery_address: string;
       remaining_qty: number;
       lines: AtwSourceLine[];
     }
@@ -79,11 +80,13 @@ export async function loadAtwSource(invoiceId: string): Promise<AtwSource> {
   if (lines.length === 0) {
     return { ok: false, error: "Invoice is already fully allocated to ATW/DR" };
   }
+  const customer = await getCustomer(invoice.customer_id);
   return {
     ok: true,
     invoice_id: invoice.id,
     invoice_number: invoice.invoice_number,
     customer_name: invoice.customer_name,
+    delivery_address: customer?.delivery_address ?? "",
     remaining_qty: invoice.remaining_qty,
     lines,
   };
@@ -130,8 +133,13 @@ export async function saveAtw(formData: FormData): Promise<AtwActionResult> {
       invoice_id: parsed.data.invoice_id,
       warehouse_id: parsed.data.warehouse_id,
       document_type: parsed.data.document_type,
+      delivery_address: parsed.data.delivery_address || "",
       remarks: parsed.data.remarks || "",
-      lines: parsed.data.lines,
+      lines: parsed.data.lines.map((line) => ({
+        invoice_item_id: line.invoice_item_id,
+        warehouse_id: line.warehouse_id,
+        quantity: line.quantity,
+      })),
     });
     revalidateAtw(id, parsed.data.invoice_id);
     return { ok: true, id };

@@ -2,19 +2,20 @@ import { Card, PageHeader, SecondaryLink } from "@/components/page-header";
 import { DataTable, EmptyState } from "@/components/data-table";
 import { inputClassName } from "@/components/form-field";
 import { enrollInventoryUnitAction } from "@/lib/inventory/actions";
-import { listCompanyStock, listInventoryUnits, listItems, listWarehouseOnHand, listWarehouses } from "@/lib/data/queries";
+import { listCompanyStock, listInventoryUnits, listItems, listUnresolvedHold, listWarehouseOnHand, listWarehouses } from "@/lib/data/queries";
 import { isLegacyWarehouse } from "@/lib/inventory/presentation";
 import { requirePermission } from "@/lib/auth/guards";
 import { formatQty } from "@/lib/utils";
 
 export default async function ReconciliationPage() {
   await requirePermission("inventory.write");
-  const [company, warehouses, onHand, units, items] = await Promise.all([
+  const [company, warehouses, onHand, units, items, unresolved] = await Promise.all([
     listCompanyStock(),
     listWarehouses(),
     listWarehouseOnHand(),
     listInventoryUnits(),
     listItems({ q: "", status: "active" }),
+    listUnresolvedHold(),
   ]);
   const unmapped = onHand.filter((row) => isLegacyWarehouse(row.warehouse_name) && row.on_hand > 0);
   const enrolledByItem = new Map<string, number>();
@@ -44,6 +45,21 @@ export default async function ReconciliationPage() {
           })}
         </DataTable>
         {unmapped.length === 0 ? <EmptyState title="No Main balance" description="There is no on-hand quantity sitting on the legacy Main warehouse." /> : null}
+      </Card>
+      <Card className="mb-4">
+        <h2 className="border-b border-eq-line px-4 py-3 text-sm font-semibold">Damaged quantity without a serial</h2>
+        <p className="px-4 py-2 text-xs text-eq-slate">Older damaged receipts stay on hold at the receiving warehouse. Serials are not generated. Reconcile these quantities before they can be returned one unit at a time.</p>
+        <DataTable headers={["Warehouse", "Item", "Receiving report", "Unresolved"]}>
+          {unresolved.map((row) => (
+            <tr key={row.receiving_report_id + row.item_id}>
+              <td className="px-4 py-3">{row.warehouse_name}</td>
+              <td className="px-4 py-3">{row.item_name}</td>
+              <td className="px-4 py-3"><a className="text-eq-navy underline" href={`/receiving-reports/${row.receiving_report_id}`}>{row.rr_number}</a></td>
+              <td className="px-4 py-3">{formatQty(row.unresolved_qty)}</td>
+            </tr>
+          ))}
+        </DataTable>
+        {unresolved.length === 0 ? <EmptyState title="No unresolved damaged quantity" description="Every posted damaged quantity on file has a serial or barcode, or the receipt was reversed." /> : null}
       </Card>
       <Card className="mb-4">
         <h2 className="border-b border-eq-line px-4 py-3 text-sm font-semibold">Untagged units</h2>

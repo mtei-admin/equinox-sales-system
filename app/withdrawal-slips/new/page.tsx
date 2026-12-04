@@ -96,7 +96,7 @@ export default async function NewWithdrawalSlipPage({
             customerName={source.customer_name}
             lines={source.lines}
             warehouseId={source.warehouse_id}
-            warehouses={warehouses.filter((warehouse) => warehouse.id === source.warehouse_id)}
+            warehouses={warehouses}
           />
         </div>
       ) : null}

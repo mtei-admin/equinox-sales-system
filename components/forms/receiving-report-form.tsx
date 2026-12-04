@@ -10,7 +10,11 @@ import { receivingReportSchema } from "@/lib/validation/schemas";
 import { formatQty, todayIsoDate } from "@/lib/utils";
 import type { BillOfLadingItemRow, UserRow } from "@/types/database";
 
-type Draft = { good: number; damaged: number; remarks: string; acceptExcess: boolean; recordShort: boolean };
+type Draft = { good: number; damaged: number; remarks: string; acceptExcess: boolean; recordShort: boolean; serials: string };
+
+function serialsFor(value: string) {
+  return value.split(/[\n,]/).map((part) => part.trim()).filter(Boolean);
+}
 
 export function ReceivingReportForm({
   billOfLadingId,
@@ -40,7 +44,7 @@ export function ReceivingReportForm({
   const [sealNumber, setSealNumber] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
-    Object.fromEntries(openLines.map((row) => [row.line.id, { good: row.expected, damaged: 0, remarks: "", acceptExcess: false, recordShort: false }])),
+    Object.fromEntries(openLines.map((row) => [row.line.id, { good: row.expected, damaged: 0, remarks: "", acceptExcess: false, recordShort: false, serials: "" }])),
   );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -48,7 +52,7 @@ export function ReceivingReportForm({
   const preview = useMemo(() => {
     return Object.fromEntries(
       openLines.map((row) => {
-        const draft = drafts[row.line.id] ?? { good: 0, damaged: 0, remarks: "", acceptExcess: false };
+        const draft = drafts[row.line.id] ?? { good: 0, damaged: 0, remarks: "", acceptExcess: false, recordShort: false, serials: "" };
         try {
           return [row.line.id, { ...receivingFigures(row.expected, draft.good, draft.damaged), recordShort: draft.recordShort }] as const;
         } catch {
@@ -79,6 +83,11 @@ export function ReceivingReportForm({
         setPending(false);
         return;
       }
+      if (draft.damaged > 0 && serialsFor(draft.serials).length !== draft.damaged) {
+        setError("Each damaged unit needs a barcode or serial");
+        setPending(false);
+        return;
+      }
     }
     const payload = {
       bill_of_lading_id: billOfLadingId,
@@ -101,6 +110,7 @@ export function ReceivingReportForm({
         accept_excess: drafts[row.line.id]?.acceptExcess ?? false,
         record_short: drafts[row.line.id]?.recordShort ?? false,
         remarks: drafts[row.line.id]?.remarks ?? "",
+        units: serialsFor(drafts[row.line.id]?.serials ?? "").map((identifier) => ({ identifier })),
       })),
     };
     const parsed = receivingReportSchema.safeParse(payload);
@@ -137,6 +147,7 @@ export function ReceivingReportForm({
               <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
             ))}
           </select>
+          <p className="mt-1 text-xs text-eq-slate">This receiving report posts to exactly one warehouse.</p>
         </FormField>
         <FormField label="Receiving date">
           <input className={inputClassName} type="date" value={date} onChange={(event) => setDate(event.target.value)} />
@@ -195,6 +206,7 @@ export function ReceivingReportForm({
               <th className="py-2 pr-3">Expected</th>
               <th className="py-2 pr-3">Good</th>
               <th className="py-2 pr-3">Damaged</th>
+              <th className="py-2 pr-3">Damaged serials</th>
               <th className="py-2 pr-3">Short / Excess</th>
               <th className="py-2">Line remarks</th>
             </tr>
@@ -216,7 +228,10 @@ export function ReceivingReportForm({
                     <input className={inputClassName} type="number" min="0" step="0.01" value={draft?.good ?? 0} onChange={(event) => patch(line.id, { good: Number(event.target.value) })} />
                   </td>
                   <td className="py-2 pr-3">
-                    <input className={inputClassName} type="number" min="0" step="0.01" value={draft?.damaged ?? 0} onChange={(event) => patch(line.id, { damaged: Number(event.target.value) })} />
+                    <input className={inputClassName} type="number" min="0" step="1" value={draft?.damaged ?? 0} onChange={(event) => patch(line.id, { damaged: Number(event.target.value) })} />
+                  </td>
+                  <td className="py-2 pr-3">
+                    <textarea className={inputClassName} rows={2} placeholder="One barcode or serial per damaged unit" value={draft?.serials ?? ""} onChange={(event) => patch(line.id, { serials: event.target.value })} />
                   </td>
                   <td className="py-2 pr-3 text-xs">
                     <p>Unreceived {formatQty(figures?.shortQty ?? 0)}</p>

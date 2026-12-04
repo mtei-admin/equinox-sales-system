@@ -3,6 +3,8 @@ import type { AtwStatus, WsStatus } from "@/types/database";
 export type AtwLineForSlip = {
   id: string;
   quantity: number;
+  withdrawn?: number;
+  warehouse_id?: string;
 };
 
 export type WsLineQty = {
@@ -19,21 +21,30 @@ export function atwHasActiveWithdrawalSlip(atwId: string, slips: ActiveSlip[]) {
   return slips.some((slip) => slip.atw_id === atwId && slip.status !== "cancelled");
 }
 
-export function assertWsQuantitiesMatchAtw(atwLines: AtwLineForSlip[], wsLines: WsLineQty[]) {
-  if (atwLines.length < 1) {
-    throw new Error("ATW/DR has no lines");
+export function remainingAtwQty(line: AtwLineForSlip) {
+  return Math.round((line.quantity - (line.withdrawn ?? 0) + Number.EPSILON) * 100) / 100;
+}
+
+export function assertWsQuantitiesWithinAllocation(
+  atwLines: AtwLineForSlip[],
+  wsLines: WsLineQty[],
+  warehouseId?: string,
+) {
+  if (wsLines.length < 1) {
+    throw new Error("At least one line is required");
   }
-  if (wsLines.length !== atwLines.length) {
-    throw new Error("Withdrawal slip must copy every ATW/DR line");
-  }
-  for (const atwLine of atwLines) {
-    const wsLine = wsLines.find((line) => line.atw_item_id === atwLine.id);
-    if (!wsLine) {
-      throw new Error("Withdrawal slip is missing an ATW/DR line");
+  for (const wsLine of wsLines) {
+    const atwLine = atwLines.find((line) => line.id === wsLine.atw_item_id);
+    if (!atwLine) {
+      throw new Error("Withdrawal slip line does not belong to the ATW/DR");
     }
-    if (Math.abs(wsLine.quantity - atwLine.quantity) > 1e-9) {
+    if (warehouseId && atwLine.warehouse_id && atwLine.warehouse_id !== warehouseId) {
+      throw new Error("Withdrawal slip warehouse must match the ATW/DR line warehouse");
+    }
+    const remaining = remainingAtwQty(atwLine);
+    if (wsLine.quantity > remaining + 1e-9) {
       throw new Error(
-        `Withdrawal slip quantity ${wsLine.quantity} must match ATW/DR quantity ${atwLine.quantity}`,
+        `Withdrawal slip quantity ${wsLine.quantity} must match the ATW/DR line or be lower`,
       );
     }
   }
@@ -41,21 +52,18 @@ export function assertWsQuantitiesMatchAtw(atwLines: AtwLineForSlip[], wsLines: 
 
 export function assertCanCreateWithdrawalSlip(
   atwStatus: AtwStatus | string,
-  hasActiveSlip: boolean,
   atwLines: AtwLineForSlip[],
   nextLines?: WsLineQty[],
+  warehouseId?: string,
 ) {
   if (atwStatus !== "released") {
     throw new Error("Withdrawal slip requires a released ATW/DR");
   }
-  if (hasActiveSlip) {
+  if (!atwLines.some((line) => remainingAtwQty(line) > 0)) {
     throw new Error("This ATW/DR already has a withdrawal slip");
   }
-  if (atwLines.length < 1) {
-    throw new Error("ATW/DR has no lines");
-  }
   if (nextLines && nextLines.length > 0) {
-    assertWsQuantitiesMatchAtw(atwLines, nextLines);
+    assertWsQuantitiesWithinAllocation(atwLines, nextLines, warehouseId);
   }
 }
 

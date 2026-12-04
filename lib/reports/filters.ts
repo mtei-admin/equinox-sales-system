@@ -65,6 +65,18 @@ export function parseReportFilters(
   };
 }
 
+export function reportExportPath(filters: ReportFilters, format: "xlsx" | "pdf") {
+  const params = new URLSearchParams();
+  if (filters.date_from) params.set("date_from", filters.date_from);
+  if (filters.date_to) params.set("date_to", filters.date_to);
+  if (filters.customer_id) params.set("customer_id", filters.customer_id);
+  if (filters.sales_employee_id) params.set("sales_employee_id", filters.sales_employee_id);
+  if (filters.number) params.set("number", filters.number);
+  if (filters.status !== "all") params.set("status", filters.status);
+  params.set("format", format);
+  return `/reports/export?${params.toString()}`;
+}
+
 export function hasReportFilters(filters: ReportFilters) {
   return (
     filters.date_from.length > 0 ||

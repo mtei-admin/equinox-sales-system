@@ -228,7 +228,10 @@ begin
   perform public.post_bill_of_lading(bol);
   rr := public.create_receiving_report(jsonb_build_object(
     'bill_of_lading_id', bol,
-    'lines', (select jsonb_agg(jsonb_build_object('bol_item_id', id, 'good_qty', 590, 'damaged_qty', 10, 'remarks', '10 damaged')) from public.bill_of_lading_items where bill_of_lading_id = bol)
+    'lines', (select jsonb_agg(jsonb_build_object(
+      'bol_item_id', id, 'good_qty', 590, 'damaged_qty', 10, 'remarks', '10 damaged',
+      'units', (select jsonb_agg(jsonb_build_object('identifier', 'PUR-DMG-' || n) order by n) from generate_series(1, 10) n)
+    )) from public.bill_of_lading_items where bill_of_lading_id = bol)
   ));
   perform public.post_receiving_report(rr);
   perform public._phase_pur_record(
@@ -410,7 +413,8 @@ begin
       join public.receiving_report_items ri on ri.id = d.receiving_report_item_id
       where ri.receiving_report_id = rr and d.discrepancy_type = 'short'),
     'accepted',
-    'supplier will not replace; shortage accepted'
+    'supplier will not replace; shortage accepted',
+    20
   );
   perform public._phase_pur_record(
     's10', 'accepted short can complete PO',

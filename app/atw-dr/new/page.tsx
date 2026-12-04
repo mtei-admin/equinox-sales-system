@@ -21,7 +21,7 @@ export default async function NewAtwPage({
     <>
       <PageHeader
         title="New ATW / DR"
-        description="Load a posted invoice, review remaining quantity, then copy eligible lines. Partial and multiple ATW/DR documents are allowed."
+        description="Load a posted invoice, review remaining quantity, and confirm the delivery address. The address is saved on this document. Partial and multiple ATW/DR documents are allowed."
       />
       {invoices.length === 0 ? (
         <Card className="p-5">

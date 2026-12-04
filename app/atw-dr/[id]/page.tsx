@@ -16,7 +16,7 @@ export default async function AtwDetailPage({ params }: { params: Promise<{ id: 
   const canRelease = doc.status === "draft";
   const canCancel = doc.status !== "cancelled";
   const typeLabel = doc.document_type === "dr" ? "Delivery Receipt" : "ATW";
-  const canCreateSlip = doc.status === "released" && !doc.active_withdrawal_slip_id;
+  const canCreateSlip = doc.status === "released";
 
   return (
     <>
@@ -74,7 +74,7 @@ export default async function AtwDetailPage({ params }: { params: Promise<{ id: 
             </dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-eq-slate">Source warehouse</dt>
+            <dt className="text-xs uppercase tracking-wide text-eq-slate">Header warehouse</dt>
             <dd className="mt-1 text-sm">{warehouseName}</dd>
           </div>
           <div>
@@ -107,6 +107,7 @@ export default async function AtwDetailPage({ params }: { params: Promise<{ id: 
                 <th className="py-2 pr-3">Item</th>
                 <th className="py-2 pr-3">Invoice qty</th>
                 <th className="py-2 pr-3">This qty</th>
+                <th className="py-2 pr-3">Warehouse</th>
                 <th className="py-2 pr-3">Price</th>
                 <th className="py-2">Amount</th>
               </tr>
@@ -123,6 +124,9 @@ export default async function AtwDetailPage({ params }: { params: Promise<{ id: 
                   </td>
                   <td className="py-2 pr-3">
                     {formatQty(line.quantity)} {line.uom}
+                  </td>
+                  <td className="py-2 pr-3">
+                    {warehouses.find((warehouse) => warehouse.id === line.warehouse_id)?.name ?? warehouseName}
                   </td>
                   <td className="py-2 pr-3">{formatMoney(line.unit_price)}</td>
                   <td className="py-2">{formatMoney(line.total_amount)}</td>

@@ -10,11 +10,13 @@ const CASES: { path: string; allowed: UserRole[] }[] = [
   { path: "/users/abc", allowed: ["admin"] },
   { path: "/api/users/invite", allowed: ["admin"] },
   { path: "/api/users/reset-password", allowed: ["admin"] },
-  { path: "/customers", allowed: ["admin"] },
-  { path: "/customers/new", allowed: ["admin"] },
-  { path: "/customers/abc/edit", allowed: ["admin"] },
-  { path: "/customers/abc", allowed: ["admin"] },
-  { path: "/items", allowed: ["admin"] },
+  { path: "/customers/import", allowed: ["admin"] },
+  { path: "/customers/import/template", allowed: ["admin"] },
+  { path: "/customers", allowed: ["admin", "sales"] },
+  { path: "/customers/new", allowed: ["admin", "sales"] },
+  { path: "/customers/abc/edit", allowed: ["admin", "sales"] },
+  { path: "/customers/abc", allowed: ["admin", "sales"] },
+  { path: "/items", allowed: ["admin", "sales"] },
   { path: "/suppliers", allowed: ["admin"] },
   { path: "/suppliers/new", allowed: ["admin"] },
   { path: "/suppliers/abc/edit", allowed: ["admin"] },
@@ -28,8 +30,14 @@ const CASES: { path: string; allowed: UserRole[] }[] = [
   { path: "/receiving-reports", allowed: ["admin", "warehouse", "accounting"] },
   { path: "/receiving-reports/new", allowed: ["admin", "warehouse"] },
   { path: "/receiving-reports/receive/abc", allowed: ["admin", "warehouse"] },
-  { path: "/items/new", allowed: ["admin"] },
-  { path: "/items/abc/edit", allowed: ["admin"] },
+  { path: "/items/import", allowed: ["admin"] },
+  { path: "/items/import/template", allowed: ["admin"] },
+  { path: "/items/new", allowed: ["admin", "sales"] },
+  { path: "/items/abc/edit", allowed: ["admin", "sales"] },
+  { path: "/quotations", allowed: ["admin", "sales", "accounting"] },
+  { path: "/quotations/new", allowed: ["admin", "sales"] },
+  { path: "/quotations/abc/edit", allowed: ["admin", "sales"] },
+  { path: "/quotations/abc", allowed: ["admin", "sales", "accounting"] },
   { path: "/sales-orders", allowed: ["admin", "sales", "accounting"] },
   { path: "/sales-orders/new", allowed: ["admin", "sales"] },
   { path: "/sales-orders/abc/edit", allowed: ["admin", "sales"] },
@@ -48,6 +56,7 @@ const CASES: { path: string; allowed: UserRole[] }[] = [
   { path: "/withdrawal-slips/abc/print", allowed: ["admin", "warehouse", "accounting"] },
   { path: "/withdrawal-slips/abc/edit", allowed: ["admin", "warehouse"] },
   { path: "/inventory", allowed: ["admin", "sales", "warehouse", "accounting"] },
+  { path: "/inventory/export", allowed: ["admin", "sales", "warehouse", "accounting"] },
   { path: "/inventory/print", allowed: ["admin", "sales", "warehouse", "accounting"] },
   { path: "/inventory/reconciliation", allowed: ["admin", "warehouse"] },
   { path: "/inventory/adjustments", allowed: ["admin", "sales", "warehouse", "accounting"] },
@@ -55,6 +64,7 @@ const CASES: { path: string; allowed: UserRole[] }[] = [
   { path: "/inventory/adjustments/abc", allowed: ["admin", "sales", "warehouse", "accounting"] },
   { path: "/inventory/adjustments/abc/edit", allowed: ["admin", "warehouse"] },
   { path: "/reports", allowed: ["admin", "accounting"] },
+  { path: "/reports/export", allowed: ["admin", "accounting"] },
 ];
 
 describe("protected routes", () => {
@@ -80,6 +90,7 @@ describe("protected routes", () => {
     expect(accessForPath("/customers/abc")).toBe("customers.read");
     expect(accessForPath("/customers/abc/edit")).toBe("customers.write");
     expect(accessForPath("/items/abc/edit")).toBe("items.write");
+    expect(accessForPath("/quotations/abc/edit")).toBe("quotations.write");
     expect(accessForPath("/sales-orders/abc/edit")).toBe("sales-orders.write");
     expect(accessForPath("/withdrawal-slips/abc/edit")).toBe("withdrawal-slips.write");
     expect(accessForPath("/users/abc")).toBe("users.manage");

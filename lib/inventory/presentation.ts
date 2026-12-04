@@ -19,6 +19,11 @@ export type CompanyStockRow = {
   quarantine: number;
 };
 
+export function stockOnHoldValue(queryOk: boolean, quantity: number | undefined): number | null {
+  if (!queryOk) return null;
+  return quantity ?? 0;
+}
+
 export type WarehouseOnHand = {
   warehouse_id: string;
   warehouse_name: string;
@@ -77,6 +82,67 @@ export function isLegacyWarehouse(name: string) {
 
 export function warehouseAvailable(onHand: number, allocated: number) {
   return roundQty(onHand - allocated);
+}
+
+export type StockHoldInput =
+  | { ok: true; rows: { warehouse_id: string; item_id: string; on_hold: number }[] }
+  | { ok: false };
+
+export type StockLine = {
+  item_id: string;
+  item_name: string;
+  brand: string | null;
+  model: string | null;
+  barcode: string | null;
+  item_status: CompanyStockRow["item_status"];
+  on_hand: number;
+  incoming: number;
+  committed: number;
+  unallocated: number;
+  available: number;
+  on_hold: number | null;
+};
+
+export function companyStockTotals(company: CompanyStockRow[]) {
+  return {
+    on_hand: company.reduce((sum, row) => sum + row.on_hand, 0),
+    incoming: company.reduce((sum, row) => sum + row.incoming, 0),
+    committed: company.reduce((sum, row) => sum + row.reserved, 0),
+    unallocated: company.reduce((sum, row) => sum + row.unallocated, 0),
+    available: company.reduce((sum, row) => sum + row.available, 0),
+  };
+}
+
+export function stockOnHandLines(
+  company: CompanyStockRow[],
+  warehouseId: string | null,
+  onHand: WarehouseOnHand[],
+  hold: StockHoldInput,
+): StockLine[] {
+  return company.map((row) => {
+    const warehouseRow = warehouseId
+      ? onHand.find((entry) => entry.item_id === row.item_id && entry.warehouse_id === warehouseId)
+      : undefined;
+    const holdQuantity = hold.ok
+      ? warehouseId
+        ? hold.rows.find((entry) => entry.item_id === row.item_id && entry.warehouse_id === warehouseId)?.on_hold
+        : hold.rows.filter((entry) => entry.item_id === row.item_id).reduce((sum, entry) => sum + entry.on_hold, 0)
+      : undefined;
+    return {
+      item_id: row.item_id,
+      item_name: row.item_name,
+      brand: row.brand,
+      model: row.model,
+      barcode: row.barcode,
+      item_status: row.item_status,
+      on_hand: warehouseId ? warehouseRow?.on_hand ?? 0 : row.on_hand,
+      incoming: row.incoming,
+      committed: warehouseId ? warehouseRow?.reserved ?? 0 : row.reserved,
+      unallocated: warehouseId ? 0 : row.unallocated,
+      available: warehouseId ? warehouseRow?.available ?? 0 : row.available,
+      on_hold: stockOnHoldValue(hold.ok, holdQuantity),
+    };
+  });
 }
 
 export function commitmentSplit(committed: number, allocated: number) {

@@ -20,6 +20,19 @@ describe("master data schemas", () => {
     }
   });
 
+  it("accepts any number of contacts and requires a custom term value", () => {
+    const numbers = Array.from({ length: 12 }, (_, index) => `0917${index}`);
+    const many = customerSchema.safeParse({ name: "Northwind", contact_numbers: numbers, status: "active" });
+    expect(many.success).toBe(true);
+    expect(customerSchema.safeParse({ name: "Northwind", payment_term: "COD", status: "active" }).success).toBe(true);
+    const custom = customerSchema.safeParse({ name: "Northwind", payment_term: "CUSTOM", payment_term_custom: "", status: "active" });
+    expect(custom.success).toBe(false);
+    if (!custom.success) expect(custom.error.issues[0]?.message).toBe("Enter the custom term");
+    expect(
+      customerSchema.safeParse({ name: "Northwind", payment_term: "CUSTOM", payment_term_custom: "NET 10", status: "active" }).success,
+    ).toBe(true);
+  });
+
   it("rejects a customer without a name", () => {
     expect(customerSchema.safeParse({ name: "A", status: "active" }).success).toBe(false);
   });

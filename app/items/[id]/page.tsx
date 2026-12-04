@@ -3,14 +3,19 @@ import { Card, PageHeader, PrimaryLink, SecondaryLink } from "@/components/page-
 import { StatusBadge } from "@/components/status-badge";
 import { AuditFields } from "@/components/audit-fields";
 import { Can } from "@/components/can";
-import { getItem, getItemStock } from "@/lib/data/queries";
+import { getItem, getItemStock, listWarehouseHold } from "@/lib/data/queries";
+import { stockOnHoldValue } from "@/lib/inventory/presentation";
 import { formatQty } from "@/lib/utils";
 
 export default async function ItemDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const item = await getItem(id);
   if (!item) notFound();
-  const stock = await getItemStock(id);
+  const [stock, hold] = await Promise.all([getItemStock(id), listWarehouseHold()]);
+  const onHold = stockOnHoldValue(
+    hold.ok,
+    hold.ok ? hold.rows.filter((row) => row.item_id === id).reduce((sum, row) => sum + row.on_hold, 0) : undefined,
+  );
 
   return (
     <>
@@ -66,8 +71,8 @@ export default async function ItemDetailPage({ params }: { params: Promise<{ id:
             <dd className="mt-1 text-sm">{stock ? formatQty(stock.available) : "—"}</dd>
           </div>
           <div>
-            <dt className="text-xs uppercase text-eq-slate">Quarantine</dt>
-            <dd className="mt-1 text-sm">{stock ? formatQty(stock.quarantine) : "—"}</dd>
+            <dt className="text-xs uppercase text-eq-slate">On hold</dt>
+            <dd className="mt-1 text-sm">{onHold === null ? "Unavailable" : formatQty(onHold)}</dd>
           </div>
         </dl>
         <AuditFields

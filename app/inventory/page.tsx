@@ -2,7 +2,8 @@ import { Card, PageHeader, PrimaryLink, SecondaryLink } from "@/components/page-
 import { DataTable, EmptyState } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { Can } from "@/components/can";
-import { listCompanyStock, listWarehouseOnHand, listWarehouses } from "@/lib/data/queries";
+import { listCompanyStock, listWarehouseHold, listWarehouseOnHand, listWarehouses } from "@/lib/data/queries";
+import { companyStockTotals, stockOnHandLines } from "@/lib/inventory/presentation";
 import { listRecentReceiptMovements } from "@/lib/purchasing/queries";
 import { formatDateTime, formatQty } from "@/lib/utils";
 
@@ -17,22 +18,28 @@ export default async function InventoryStockPage({
 }) {
   const params = await searchParams;
   const selected = firstParam(params.warehouse) || "all";
-  const [company, warehouses, onHand, receipts] = await Promise.all([
+  const [company, warehouses, onHand, hold, receipts] = await Promise.all([
     listCompanyStock(),
     listWarehouses(),
     listWarehouseOnHand(),
+    listWarehouseHold(),
     listRecentReceiptMovements(),
   ]);
   const warehouse = warehouses.find((row) => row.id === selected) ?? null;
   const showCompany = !warehouse;
+  const lines = stockOnHandLines(company, warehouse?.id ?? null, onHand, hold);
+  const totals = companyStockTotals(company);
+  const exportQuery = `warehouse=${encodeURIComponent(warehouse?.id ?? "all")}`;
 
   return (
     <>
       <PageHeader
         title="Stock on hand"
-        description="On hand is the movement ledger. Commited at a warehouse is the ATW/DR quantity allocated there and not yet issued. Available = on hand − commited. Incoming stays company-wide."
+        description="On hand is the movement ledger. Commited at a warehouse is the ATW/DR quantity allocated there and not yet issued. Available = on hand − commited. Incoming stays company-wide. On hold is the damaged quantity still at the selected warehouse."
         actions={
           <>
+            <SecondaryLink href={`/inventory/export?format=xlsx&${exportQuery}`}>Download Excel</SecondaryLink>
+            <SecondaryLink href={`/inventory/export?format=pdf&${exportQuery}`}>Download PDF</SecondaryLink>
             <SecondaryLink href="/inventory/print">Print</SecondaryLink>
             <Can permission="inventory.write">
               <SecondaryLink href="/inventory/reconciliation">Reconcile</SecondaryLink>
@@ -67,23 +74,23 @@ export default async function InventoryStockPage({
         <dl className="mt-3 grid gap-3 sm:grid-cols-5">
           <div>
             <dt className="text-xs uppercase text-eq-slate">On hand</dt>
-            <dd className="mt-1 text-sm">{formatQty(company.reduce((sum, row) => sum + row.on_hand, 0))}</dd>
+            <dd className="mt-1 text-sm">{formatQty(totals.on_hand)}</dd>
           </div>
           <div>
             <dt className="text-xs uppercase text-eq-slate">Incoming</dt>
-            <dd className="mt-1 text-sm">{formatQty(company.reduce((sum, row) => sum + row.incoming, 0))}</dd>
+            <dd className="mt-1 text-sm">{formatQty(totals.incoming)}</dd>
           </div>
           <div>
             <dt className="text-xs uppercase text-eq-slate">Commited</dt>
-            <dd className="mt-1 text-sm">{formatQty(company.reduce((sum, row) => sum + row.reserved, 0))}</dd>
+            <dd className="mt-1 text-sm">{formatQty(totals.committed)}</dd>
           </div>
           <div>
             <dt className="text-xs uppercase text-eq-slate">Unallocated</dt>
-            <dd className="mt-1 text-sm">{formatQty(company.reduce((sum, row) => sum + row.unallocated, 0))}</dd>
+            <dd className="mt-1 text-sm">{formatQty(totals.unallocated)}</dd>
           </div>
           <div>
             <dt className="text-xs uppercase text-eq-slate">Available</dt>
-            <dd className="mt-1 text-sm">{formatQty(company.reduce((sum, row) => sum + row.available, 0))}</dd>
+            <dd className="mt-1 text-sm">{formatQty(totals.available)}</dd>
           </div>
         </dl>
       </Card>
@@ -91,13 +98,11 @@ export default async function InventoryStockPage({
         <DataTable
           headers={
             showCompany
-              ? ["Item", "On hand", "Incoming", "Commited", "Unallocated", "Available", "Quarantine", "Status"]
-              : ["Item", "On hand", "Commited", "Available", "Status"]
+              ? ["Item", "On hand", "Incoming", "Commited", "Unallocated", "Available", "On hold", "Status"]
+              : ["Item", "On hand", "Commited", "Available", "On hold", "Status"]
           }
         >
-          {company.map((row) => {
-            const warehouseRow = onHand.find((entry) => entry.item_id === row.item_id && entry.warehouse_id === warehouse?.id);
-            return (
+          {lines.map((row) => (
               <tr key={row.item_id} className="hover:bg-eq-mist/60">
                 <td className="px-4 py-3">
                   <a className="text-eq-navy underline" href={`/items/${row.item_id}`}>
@@ -105,27 +110,27 @@ export default async function InventoryStockPage({
                   </a>
                   <p className="text-xs text-eq-slate">{[row.brand, row.model, row.barcode].filter(Boolean).join(" · ") || "—"}</p>
                 </td>
-                <td className="px-4 py-3">{formatQty(showCompany ? row.on_hand : warehouseRow?.on_hand ?? 0)}</td>
+                <td className="px-4 py-3">{formatQty(row.on_hand)}</td>
                 {showCompany ? (
                   <>
                     <td className="px-4 py-3">{formatQty(row.incoming)}</td>
-                    <td className="px-4 py-3">{formatQty(row.reserved)}</td>
+                    <td className="px-4 py-3">{formatQty(row.committed)}</td>
                     <td className="px-4 py-3">{formatQty(row.unallocated)}</td>
                     <td className="px-4 py-3 font-medium">{formatQty(row.available)}</td>
-                    <td className="px-4 py-3">{formatQty(row.quarantine)}</td>
+                    <td className="px-4 py-3">{row.on_hold === null ? "Unavailable" : formatQty(row.on_hold)}</td>
                   </>
                 ) : (
                   <>
-                    <td className="px-4 py-3">{formatQty(warehouseRow?.reserved ?? 0)}</td>
-                    <td className="px-4 py-3 font-medium">{formatQty(warehouseRow?.available ?? 0)}</td>
+                    <td className="px-4 py-3">{formatQty(row.committed)}</td>
+                    <td className="px-4 py-3 font-medium">{formatQty(row.available)}</td>
+                    <td className="px-4 py-3">{row.on_hold === null ? "Unavailable" : formatQty(row.on_hold)}</td>
                   </>
                 )}
                 <td className="px-4 py-3">
                   <StatusBadge status={row.item_status} />
                 </td>
               </tr>
-            );
-          })}
+            ))}
         </DataTable>
         {company.length === 0 ? (
           <EmptyState title="No items" description="Add catalog items, then post an inventory adjustment to record opening stock." />

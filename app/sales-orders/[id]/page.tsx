@@ -5,12 +5,14 @@ import { AuditFields } from "@/components/audit-fields";
 import { Can } from "@/components/can";
 import { CancelSalesOrderButton, OpenSalesOrderButton } from "@/components/forms/sales-order-status-actions";
 import { getSalesOrder } from "@/lib/data/queries";
+import { getQuotationLabel } from "@/lib/quotations/queries";
 import { formatDate, formatMoney, formatQty } from "@/lib/utils";
 
 export default async function SalesOrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const order = await getSalesOrder(id);
   if (!order) notFound();
+  const sourceQuotation = order.quotation_id ? await getQuotationLabel(order.quotation_id) : null;
   const lines = order.sales_order_items;
   const canEdit = order.status === "draft";
   const canOpen = order.status === "draft";
@@ -80,6 +82,14 @@ export default async function SalesOrderDetailPage({ params }: { params: Promise
             <dt className="text-xs uppercase tracking-wide text-eq-slate">Reference</dt>
             <dd className="mt-1 text-sm">{order.reference_no ?? "—"}</dd>
           </div>
+          {order.quotation_id ? (
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-eq-slate">Proposal quotation</dt>
+              <dd className="mt-1 text-sm">
+                <a className="text-eq-navy underline" href={`/quotations/${order.quotation_id}`}>{sourceQuotation ?? order.quotation_id}</a>
+              </dd>
+            </div>
+          ) : null}
         </dl>
         {order.remarks ? <p className="mt-4 text-sm text-eq-slate">{order.remarks}</p> : null}
 

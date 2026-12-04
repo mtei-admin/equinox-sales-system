@@ -14,6 +14,8 @@ export type Permission =
   | "bills-of-lading.write"
   | "receiving-reports.read"
   | "receiving-reports.write"
+  | "quotations.read"
+  | "quotations.write"
   | "sales-orders.read"
   | "sales-orders.write"
   | "invoices.read"
@@ -28,7 +30,8 @@ export type Permission =
   | "warehouses.write"
   | "variances.read"
   | "variances.write"
-  | "reports.read";
+  | "reports.read"
+  | "imports.manage";
 
 const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   admin: [
@@ -45,6 +48,8 @@ const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "bills-of-lading.write",
     "receiving-reports.read",
     "receiving-reports.write",
+    "quotations.read",
+    "quotations.write",
     "sales-orders.read",
     "sales-orders.write",
     "invoices.read",
@@ -60,10 +65,17 @@ const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "variances.read",
     "variances.write",
     "reports.read",
+    "imports.manage",
   ],
   sales: [
+    "customers.read",
+    "customers.write",
+    "items.read",
+    "items.write",
     "purchase-orders.read",
     "bills-of-lading.read",
+    "quotations.read",
+    "quotations.write",
     "sales-orders.read",
     "sales-orders.write",
     "invoices.read",
@@ -88,6 +100,7 @@ const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "bills-of-lading.read",
     "receiving-reports.read",
     "variances.read",
+    "quotations.read",
     "sales-orders.read",
     "invoices.read",
     "atw-dr.read",
@@ -111,6 +124,8 @@ export const ALL_PERMISSIONS: Permission[] = [
   "bills-of-lading.write",
   "receiving-reports.read",
   "receiving-reports.write",
+  "quotations.read",
+  "quotations.write",
   "sales-orders.read",
   "sales-orders.write",
   "invoices.read",
@@ -126,6 +141,7 @@ export const ALL_PERMISSIONS: Permission[] = [
   "variances.read",
   "variances.write",
   "reports.read",
+  "imports.manage",
 ];
 
 export function permissionsFor(role: UserRole): readonly Permission[] {

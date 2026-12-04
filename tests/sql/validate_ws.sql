@@ -54,12 +54,13 @@ begin
     'FOR UPDATE on atw_documents and atw_document_items'
   );
   perform public._phase7_record(
-    'lock', 'one active WS per ATW unique index',
-    exists (
-      select 1 from pg_indexes
-      where schemaname = 'public' and indexname = 'withdrawal_slips_one_active_per_atw'
-    ),
-    'withdrawal_slips_one_active_per_atw'
+    'lock', 'partial slips share an ATW and a full second copy is rejected',
+    src ilike '%already has a withdrawal slip%'
+      and not exists (
+        select 1 from pg_indexes
+        where schemaname = 'public' and indexname = 'withdrawal_slips_one_active_per_atw'
+      ),
+    'remaining quantity is enforced in create_withdrawal_slip'
   );
   perform public._phase7_record(
     'rpc', 'update_withdrawal_slip exists',
@@ -154,7 +155,7 @@ begin
     perform public.create_withdrawal_slip(jsonb_build_object(
       'atw_id', atw_doc,
       'lines', jsonb_build_array(
-        jsonb_build_object('atw_item_id', atw_line, 'quantity', 5),
+        jsonb_build_object('atw_item_id', atw_line, 'quantity', 7),
         jsonb_build_object('atw_item_id', atw_line2, 'quantity', 5)
       )
     ));

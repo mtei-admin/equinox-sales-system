@@ -4,6 +4,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Can } from "@/components/can";
 import { AuditFields } from "@/components/audit-fields";
 import { BillOfLadingButton, CancelPurchasingButton } from "@/components/forms/purchasing-status-actions";
+import { RecordShortageForm } from "@/components/forms/variance-actions";
 import { remainingToReceive } from "@/lib/purchasing/quantities";
 import { getBillOfLading } from "@/lib/purchasing/queries";
 import { formatDate, formatDateTime, formatQty } from "@/lib/utils";
@@ -84,17 +85,27 @@ export default async function BillOfLadingPage({ params }: { params: Promise<{ i
               </tr>
             </thead>
             <tbody>
-              {bill.bill_of_lading_items.map((line) => (
-                <tr key={line.id} className="border-t border-eq-line">
-                  <td className="py-2 pr-3">
-                    <p>{line.item_name}</p>
-                    <p className="text-xs text-eq-slate">{[line.model, line.barcode, line.uom].filter(Boolean).join(" · ")}</p>
-                  </td>
-                  <td className="py-2 pr-3">{formatQty(line.shipped_qty)} {line.uom}</td>
-                  <td className="py-2 pr-3">{formatQty(line.received_qty)}</td>
-                  <td className="py-2">{formatQty(remainingToReceive(Number(line.shipped_qty), Number(line.received_qty)))}</td>
-                </tr>
-              ))}
+              {bill.bill_of_lading_items.map((line) => {
+                const balance = remainingToReceive(Number(line.shipped_qty), Number(line.received_qty));
+                return (
+                  <tr key={line.id} className="border-t border-eq-line align-top">
+                    <td className="py-2 pr-3">
+                      <p>{line.item_name}</p>
+                      <p className="text-xs text-eq-slate">{[line.model, line.barcode, line.uom].filter(Boolean).join(" · ")}</p>
+                    </td>
+                    <td className="py-2 pr-3">{formatQty(line.shipped_qty)} {line.uom}</td>
+                    <td className="py-2 pr-3">{formatQty(line.received_qty)}</td>
+                    <td className="py-2">
+                      {formatQty(balance)}
+                      {balance > 0 && RECEIVE_OK.has(bill.status) ? (
+                        <Can permission="receiving-reports.write">
+                          <RecordShortageForm bolItemId={line.id} billId={bill.id} outstanding={balance} />
+                        </Can>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

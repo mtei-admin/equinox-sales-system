@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { AuthError, assertPermission } from "@/lib/auth/guards";
-import { getAtw, getWithdrawalSlip } from "@/lib/data/queries";
+import { getAtw, getWithdrawalSlip, listOpenWithdrawalQty } from "@/lib/data/queries";
 import {
   cancelWithdrawalSlip,
   createWithdrawalSlip,
@@ -25,6 +25,7 @@ export type WsSourceLine = {
   uom: string;
   unit_price: number;
   quantity: number;
+  warehouse_id: string;
 };
 
 export type WsSource =
@@ -73,12 +74,15 @@ export async function loadWsSource(atwId: string): Promise<WsSource> {
   if (!atwId) return { ok: false, error: "Select an ATW/DR" };
   const doc = await getAtw(atwId);
   if (!doc) return { ok: false, error: "ATW/DR not found" };
+  const withdrawn = await listOpenWithdrawalQty(atwId);
+  const sourceLines = doc.atw_document_items.map((line) => ({
+    id: line.id,
+    quantity: line.quantity,
+    withdrawn: withdrawn[line.id] ?? 0,
+    warehouse_id: line.warehouse_id || doc.warehouse_id,
+  }));
   try {
-    assertCanCreateWithdrawalSlip(
-      doc.status,
-      Boolean(doc.active_withdrawal_slip_id),
-      doc.atw_document_items.map((line) => ({ id: line.id, quantity: line.quantity })),
-    );
+    assertCanCreateWithdrawalSlip(doc.status, sourceLines);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Cannot create withdrawal slip";
     return {
@@ -87,21 +91,28 @@ export async function loadWsSource(atwId: string): Promise<WsSource> {
       existingId: doc.active_withdrawal_slip_id ?? undefined,
     };
   }
+  const lines = sourceLines
+    .filter((line) => line.quantity - line.withdrawn > 0)
+    .map((line) => {
+      const source = doc.atw_document_items.find((row) => row.id === line.id);
+      return {
+        atw_item_id: line.id,
+        description: source?.description ?? null,
+        model: source?.model ?? null,
+        uom: source?.uom ?? "",
+        unit_price: source?.unit_price ?? 0,
+        quantity: Math.round((line.quantity - line.withdrawn + Number.EPSILON) * 100) / 100,
+        warehouse_id: line.warehouse_id,
+      };
+    });
   return {
     ok: true,
     atw_id: doc.id,
     atw_number: doc.atw_number,
     document_type: doc.document_type,
     customer_name: doc.customer_name,
-    warehouse_id: doc.warehouse_id,
-    lines: doc.atw_document_items.map((line) => ({
-      atw_item_id: line.id,
-      description: line.description,
-      model: line.model,
-      uom: line.uom,
-      unit_price: line.unit_price,
-      quantity: line.quantity,
-    })),
+    warehouse_id: lines[0]?.warehouse_id ?? doc.warehouse_id,
+    lines,
   };
 }
 
@@ -125,14 +136,6 @@ export async function saveWithdrawalSlip(formData: FormData): Promise<WsActionRe
       const slip = await getWithdrawalSlip(parsed.data.id);
       if (!slip) return { ok: false, error: "Withdrawal slip not found" };
       assertCanUpdateWithdrawalSlip(slip.status);
-      const atw = await getAtw(slip.atw_id);
-      if (!atw) return { ok: false, error: "ATW/DR not found" };
-      assertCanCreateWithdrawalSlip(
-        atw.status,
-        atw.active_withdrawal_slip_id !== null && atw.active_withdrawal_slip_id !== slip.id,
-        atw.atw_document_items.map((line) => ({ id: line.id, quantity: line.quantity })),
-        parsed.data.lines,
-      );
       const id = await updateWithdrawalSlip(parsed.data.id, {
         remarks: parsed.data.remarks || "",
         lines: parsed.data.lines ?? [],
@@ -141,28 +144,36 @@ export async function saveWithdrawalSlip(formData: FormData): Promise<WsActionRe
       return { ok: true, id };
     }
 
-    if (!("atw_id" in parsed.data)) return { ok: false, error: "Select an ATW/DR" };
-    const atw = await getAtw(parsed.data.atw_id);
-    if (!atw) return { ok: false, error: "ATW/DR not found" };
-    if (parsed.data.warehouse_id !== atw.warehouse_id) {
-      return { ok: false, error: "Withdrawal slip warehouse must match the ATW/DR source warehouse" };
+    if (!("atw_id" in parsed.data) || !("warehouse_id" in parsed.data)) {
+      return { ok: false, error: "Select an ATW/DR" };
     }
-    assertCanCreateWithdrawalSlip(
-      atw.status,
-      Boolean(atw.active_withdrawal_slip_id),
-      atw.atw_document_items.map((line) => ({ id: line.id, quantity: line.quantity })),
-      parsed.data.lines,
-    );
+    const created = parsed.data;
+    const atw = await getAtw(created.atw_id);
+    if (!atw) return { ok: false, error: "ATW/DR not found" };
+    const withdrawn = await listOpenWithdrawalQty(atw.id);
+    const sourceLines = atw.atw_document_items.map((line) => ({
+      id: line.id,
+      quantity: line.quantity,
+      withdrawn: withdrawn[line.id] ?? 0,
+      warehouse_id: line.warehouse_id || atw.warehouse_id,
+    }));
+    const lineWarehouse = sourceLines.find((line) => line.warehouse_id === created.warehouse_id);
+    if (!lineWarehouse) {
+      return { ok: false, error: "Withdrawal slip warehouse must match the ATW/DR line warehouse" };
+    }
+    assertCanCreateWithdrawalSlip(atw.status, sourceLines, created.lines, created.warehouse_id);
     const id = await createWithdrawalSlip({
-      atw_id: parsed.data.atw_id,
-      warehouse_id: parsed.data.warehouse_id,
-      remarks: parsed.data.remarks || "",
-      lines: parsed.data.lines ?? atw.atw_document_items.map((line) => ({
-        atw_item_id: line.id,
-        quantity: line.quantity,
-      })),
+      atw_id: created.atw_id,
+      warehouse_id: created.warehouse_id,
+      remarks: created.remarks || "",
+      lines: created.lines ?? sourceLines
+        .filter((line) => line.warehouse_id === created.warehouse_id && line.quantity - line.withdrawn > 0)
+        .map((line) => ({
+          atw_item_id: line.id,
+          quantity: Math.round((line.quantity - line.withdrawn + Number.EPSILON) * 100) / 100,
+        })),
     });
-    revalidateWs(id, parsed.data.atw_id);
+    revalidateWs(id, created.atw_id);
     return { ok: true, id };
   } catch (err) {
     return denied(err);

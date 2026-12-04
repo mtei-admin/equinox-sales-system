@@ -73,6 +73,15 @@ async function resolveAuditNames(
   };
 }
 
+async function applyCustomerInactivity() {
+  try {
+    const supabase = await createServerSupabaseClient();
+    await supabase.rpc("mark_inactive_customers");
+  } catch {
+    return;
+  }
+}
+
 function withContactNumbers<T extends { id: string; contact_number: string | null }>(
   rows: T[],
   contacts: { customer_id: string; contact_number: string; sort_order: number }[],
@@ -91,6 +100,7 @@ function withContactNumbers<T extends { id: string; contact_number: string | nul
 
 export async function listCustomers(filters: MasterListFilters = { q: "", status: "all" }) {
   return safeQuery(async () => {
+    await applyCustomerInactivity();
     const supabase = await createServerSupabaseClient();
     let query = supabase.from("customers").select("*").order("name");
     if (filters.status !== "all") query = query.eq("status", filters.status);
@@ -121,6 +131,7 @@ export async function listCustomers(filters: MasterListFilters = { q: "", status
 
 export async function getCustomer(id: string) {
   return safeQuery(async () => {
+    await applyCustomerInactivity();
     const supabase = await createServerSupabaseClient();
     const { data } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
     if (!data) return null;
@@ -337,6 +348,26 @@ export async function getInvoice(id: string): Promise<InvoiceDetail | null> {
       }),
     };
   }, null);
+}
+
+export async function listOpenWithdrawalQty(atwId: string) {
+  return safeQuery(async () => {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("withdrawal_slips")
+      .select("status, withdrawal_slip_items(atw_item_id, quantity)")
+      .eq("atw_id", atwId)
+      .neq("status", "cancelled");
+    if (error) throw error;
+    const totals: Record<string, number> = {};
+    for (const slip of data ?? []) {
+      const items = (slip.withdrawal_slip_items ?? []) as { atw_item_id: string; quantity: number }[];
+      for (const item of items) {
+        totals[item.atw_item_id] = (totals[item.atw_item_id] ?? 0) + Number(item.quantity);
+      }
+    }
+    return totals;
+  }, {} as Record<string, number>);
 }
 
 export async function listAtw(filters: AtwListFilters = { q: "", status: "all", document_type: "all" }) {
@@ -580,6 +611,56 @@ export async function listWarehouses() {
     if (error) throw error;
     return (data ?? []) as { id: string; name: string; status: string }[];
   }, [] as { id: string; name: string; status: string }[]);
+}
+
+export type WarehouseHoldQuery =
+  | { ok: true; rows: { warehouse_id: string; item_id: string; on_hold: number }[] }
+  | { ok: false };
+
+export async function listWarehouseHold(): Promise<WarehouseHoldQuery> {
+  if (!isSupabaseConfigured()) return { ok: false };
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase.from("inventory_warehouse_hold").select("warehouse_id, item_id, on_hold");
+    if (error) return { ok: false };
+    return {
+      ok: true,
+      rows: (data ?? []).map((row) => ({
+        warehouse_id: String(row.warehouse_id),
+        item_id: String(row.item_id),
+        on_hold: Number(row.on_hold),
+      })),
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function listUnresolvedHold() {
+  return safeQuery(async () => {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("inventory_unresolved_hold")
+      .select("warehouse_id, warehouse_name, item_id, item_name, receiving_report_id, rr_number, unresolved_qty");
+    if (error) throw error;
+    return (data ?? []).map((row) => ({
+      warehouse_id: String(row.warehouse_id),
+      warehouse_name: String(row.warehouse_name),
+      item_id: String(row.item_id),
+      item_name: String(row.item_name),
+      receiving_report_id: String(row.receiving_report_id),
+      rr_number: String(row.rr_number),
+      unresolved_qty: Number(row.unresolved_qty),
+    }));
+  }, [] as {
+    warehouse_id: string;
+    warehouse_name: string;
+    item_id: string;
+    item_name: string;
+    receiving_report_id: string;
+    rr_number: string;
+    unresolved_qty: number;
+  }[]);
 }
 
 export async function listWarehouseOnHand(): Promise<WarehouseOnHand[]> {

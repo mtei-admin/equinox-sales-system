@@ -1,4 +1,4 @@
-import { Card, PageHeader } from "@/components/page-header";
+import { Card, PageHeader, SecondaryLink } from "@/components/page-header";
 import { DataTable } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { ReportFiltersForm } from "@/components/reports/report-filters";
@@ -12,7 +12,7 @@ import {
 import { listActiveUsers, listCustomers } from "@/lib/data/queries";
 import { listWorkbenchPurchaseOrders } from "@/lib/purchasing/queries";
 import { loadOperationsSnapshot } from "@/lib/data/reports";
-import { hasReportFilters, parseReportFilters } from "@/lib/reports/filters";
+import { hasReportFilters, parseReportFilters, reportExportPath } from "@/lib/reports/filters";
 import {
   atwAwaitingWithdrawal,
   pipelineTotals,
@@ -47,6 +47,12 @@ export default async function ReportsPage({
       <PageHeader
         title="Reports"
         description="Remaining sales-order quantity, remaining posted-invoice quantity, and released ATW/DR without a non-cancelled withdrawal slip."
+        actions={
+          <>
+            <SecondaryLink href={reportExportPath(filters, "xlsx")}>Download Excel</SecondaryLink>
+            <SecondaryLink href={reportExportPath(filters, "pdf")}>Download PDF</SecondaryLink>
+          </>
+        }
       />
       <Card className="mb-6">
         <ReportFiltersForm action="/reports" filters={filters} customers={customers} employees={employees} />

@@ -66,6 +66,7 @@ const NAV: NavGroup[] = [
     id: "sales",
     label: "Sales",
     items: [
+      { href: "/quotations", label: "Proposal quotations", module: "quotations", icon: ClipboardPen },
       { href: "/sales-orders", label: "Sales orders", module: "sales-orders", icon: ClipboardList },
       { href: "/invoices", label: "Invoices", module: "invoices", icon: Receipt },
       { href: "/atw-dr", label: "ATW / DR", module: "atw-dr", icon: Truck },

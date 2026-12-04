@@ -4,6 +4,8 @@ import { StatusBadge } from "@/components/status-badge";
 import { Can } from "@/components/can";
 import { AuditFields } from "@/components/audit-fields";
 import { CancelPurchasingButton, PostReceivingButton, ResolveDiscrepancyForm } from "@/components/forms/purchasing-status-actions";
+import { ApproveShortageSettlementForm, ReturnDamagedForm } from "@/components/forms/variance-actions";
+import { ModuleLink } from "@/components/module-link";
 import { getReceivingReport } from "@/lib/purchasing/queries";
 import { formatDate, formatDateTime, formatQty } from "@/lib/utils";
 
@@ -47,9 +49,9 @@ export default async function ReceivingReportPage({ params }: { params: Promise<
         <div className="mb-4"><StatusBadge status={report.status} /></div>
         <h2 className="text-sm font-semibold text-eq-ink">Receiving information</h2>
         <dl className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div><dt className="text-xs uppercase text-eq-slate">Supplier</dt><dd className="mt-1 text-sm">{po ? <a className="text-eq-navy underline" href={`/suppliers/${po.supplier_id}`}>{po.supplier_name}</a> : "—"}</dd></div>
-          <div><dt className="text-xs uppercase text-eq-slate">PO number</dt><dd className="mt-1 text-sm">{po ? <a className="text-eq-navy underline" href={`/purchase-orders/${po.id}`}>{po.po_number}</a> : "—"}</dd></div>
-          <div><dt className="text-xs uppercase text-eq-slate">BOL number</dt><dd className="mt-1 text-sm">{bol ? <a className="text-eq-navy underline" href={`/bills-of-lading/${bol.id}`}>{bol.bol_number}</a> : "—"}</dd></div>
+          <div><dt className="text-xs uppercase text-eq-slate">Supplier</dt><dd className="mt-1 text-sm">{po ? <ModuleLink permission="suppliers.read" href={`/suppliers/${po.supplier_id}`}>{po.supplier_name}</ModuleLink> : "—"}</dd></div>
+          <div><dt className="text-xs uppercase text-eq-slate">PO number</dt><dd className="mt-1 text-sm">{po ? <ModuleLink permission="purchase-orders.read" href={`/purchase-orders/${po.id}`}>{po.po_number}</ModuleLink> : "—"}</dd></div>
+          <div><dt className="text-xs uppercase text-eq-slate">BOL number</dt><dd className="mt-1 text-sm">{bol ? <ModuleLink permission="bills-of-lading.read" href={`/bills-of-lading/${bol.id}`}>{bol.bol_number}</ModuleLink> : "—"}</dd></div>
           <div><dt className="text-xs uppercase text-eq-slate">Receiving date</dt><dd className="mt-1 text-sm">{formatDate(report.receiving_date)}</dd></div>
           <div><dt className="text-xs uppercase text-eq-slate">Container number</dt><dd className="mt-1 text-sm">{report.container_number ?? "—"}</dd></div>
           <div><dt className="text-xs uppercase text-eq-slate">Seal number</dt><dd className="mt-1 text-sm">{report.seal_number ?? "—"}</dd></div>
@@ -104,11 +106,17 @@ export default async function ReceivingReportPage({ params }: { params: Promise<
                       {discs.map((disc) => (
                         <div key={disc.id} className="mt-2 text-xs">
                           <p>{disc.discrepancy_type.toUpperCase()} · {disc.status.replaceAll("_", " ")} · {formatQty(disc.quantity)}</p>
-                          {disc.status === "open" && report.status === "posted" ? (
+                          {disc.status === "open" && report.status === "posted" && disc.discrepancy_type === "short" ? (
+                            <Can permission="variances.write">
+                              <ApproveShortageSettlementForm id={disc.id} outstanding={Number(disc.quantity)} reportId={report.id} />
+                            </Can>
+                          ) : null}
+                          {disc.status === "open" && report.status === "posted" && disc.discrepancy_type !== "short" ? (
                             <Can permission="receiving-reports.write">
                               <ResolveDiscrepancyForm id={disc.id} reportId={report.id} />
                             </Can>
-                          ) : disc.resolution_remarks ? <p className="text-eq-slate">{disc.resolution_remarks}</p> : null}
+                          ) : null}
+                          {disc.status !== "open" && disc.resolution_remarks ? <p className="text-eq-slate">{disc.resolution_remarks}</p> : null}
                         </div>
                       ))}
                     </td>
@@ -118,6 +126,20 @@ export default async function ReceivingReportPage({ params }: { params: Promise<
             </tbody>
           </table>
         </div>
+
+        <h2 className="mt-6 text-sm font-semibold text-eq-ink">Damaged units</h2>
+        {report.units.length === 0 ? <p className="mt-2 text-sm text-eq-slate">No serials recorded on this report.</p> : (
+          <ul className="mt-2 space-y-1 text-sm">
+            {report.units.map((unit) => (
+              <li key={unit.id}>{unit.identifier} · {unit.state === "on_hold" ? "On hold" : unit.state === "returned_to_supplier" ? "Returned to supplier" : unit.state.replaceAll("_", " ")}{unit.hold_reason ? ` · ${unit.hold_reason}` : ""}</li>
+            ))}
+          </ul>
+        )}
+        {report.status === "posted" && report.units.some((unit) => unit.state === "on_hold") ? (
+          <Can permission="receiving-reports.write">
+            <ReturnDamagedForm reportId={report.id} identifiers={report.units.filter((unit) => unit.state === "on_hold").map((unit) => unit.identifier)} />
+          </Can>
+        ) : null}
 
         <h2 className="mt-6 text-sm font-semibold text-eq-ink">Inventory posting</h2>
         <ul className="mt-2 space-y-1 text-sm">

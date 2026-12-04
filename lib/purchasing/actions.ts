@@ -5,8 +5,11 @@ import { AuthError, assertPermission } from "@/lib/auth/guards";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
   billOfLadingSchema,
+  bolShortageSchema,
   purchaseOrderSchema,
   receivingReportSchema,
+  returnDamagedSchema,
+  shortageSettlementSchema,
   supplierSchema,
 } from "@/lib/validation/schemas";
 import type { Permission } from "@/lib/permissions/policies";
@@ -29,7 +32,7 @@ function empty(value: string | undefined) {
 }
 
 function revalidatePurchasing(paths: string[]) {
-  for (const path of ["/suppliers", "/purchase-orders", "/bills-of-lading", "/receiving-reports", "/inventory", ...paths]) {
+  for (const path of ["/suppliers", "/purchase-orders", "/bills-of-lading", "/receiving-reports", "/inventory", "/variances", ...paths]) {
     revalidatePath(path);
   }
 }
@@ -228,9 +231,80 @@ export async function resolveDiscrepancy(formData: FormData): Promise<Ok | Fail>
     const reportId = String(formData.get("report_id") || "");
     const status = String(formData.get("status") || "");
     const remarks = String(formData.get("remarks") || "");
-    await rpc("resolve_receiving_discrepancy", { p_id: id, p_status: status, p_remarks: remarks });
-    revalidatePurchasing([`/receiving-reports/${reportId}`]);
+    const quantity = String(formData.get("quantity") || "").trim();
+    await rpc("resolve_receiving_discrepancy", {
+      p_id: id,
+      p_status: status,
+      p_remarks: remarks,
+      ...(quantity ? { p_quantity: Number(quantity) } : {}),
+    });
+    revalidatePurchasing([`/receiving-reports/${reportId}`, "/bills-of-lading"]);
     return { ok: true, id };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function approveShortageSettlement(formData: FormData): Promise<Ok | Fail> {
+  try {
+    await guard("variances.write");
+    const rawQuantity = String(formData.get("quantity") ?? "").trim();
+    if (!rawQuantity) return { ok: false, error: "Enter the shortage quantity to settle" };
+    const parsed = shortageSettlementSchema.safeParse({
+      id: String(formData.get("id") || ""),
+      quantity: rawQuantity,
+      remarks: String(formData.get("remarks") || ""),
+      confirm: String(formData.get("confirm") || ""),
+    });
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid shortage settlement" };
+    const reportId = String(formData.get("report_id") || "");
+    await rpc("resolve_receiving_discrepancy", {
+      p_id: parsed.data.id,
+      p_status: "accepted",
+      p_remarks: parsed.data.remarks,
+      p_quantity: parsed.data.quantity,
+    });
+    revalidatePurchasing([reportId ? `/receiving-reports/${reportId}` : "/variances"]);
+    return { ok: true, id: parsed.data.id };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function recordBolShortage(formData: FormData): Promise<Ok | Fail> {
+  try {
+    await guard("receiving-reports.write");
+    const parsed = bolShortageSchema.safeParse({
+      bol_item_id: String(formData.get("bol_item_id") || ""),
+      quantity: String(formData.get("quantity") || ""),
+      remarks: String(formData.get("remarks") || ""),
+    });
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid shortage" };
+    const billId = String(formData.get("bill_id") || "");
+    const id = await rpc("record_bol_shortage", { payload: parsed.data });
+    revalidatePurchasing([`/bills-of-lading/${billId}`, "/receiving-reports", "/variances"]);
+    return { ok: true, id };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function returnDamagedUnits(formData: FormData): Promise<Ok | Fail> {
+  try {
+    await guard("receiving-reports.write");
+    const identifiers = String(formData.get("identifiers") || "")
+      .split(/[\n,]/)
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const parsed = returnDamagedSchema.safeParse({
+      identifiers,
+      remarks: String(formData.get("remarks") || ""),
+    });
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid return" };
+    const reportId = String(formData.get("report_id") || "");
+    await rpc("return_damaged_units", { payload: parsed.data });
+    revalidatePurchasing([`/receiving-reports/${reportId}`]);
+    return { ok: true, id: reportId };
   } catch (err) {
     return fail(err);
   }

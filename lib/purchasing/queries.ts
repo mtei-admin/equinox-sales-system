@@ -1,3 +1,4 @@
+import { openPurchaseOrders } from "@/lib/purchasing/open-orders";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
   BillOfLadingItemRow,
@@ -175,10 +176,7 @@ export async function listReceivingReports(q = "", from = "", to = "") {
 
 export async function listWorkbenchPurchaseOrders() {
   try {
-    const rows = await listPurchaseOrders();
-    return rows
-      .filter((row) => ["for_approval", "approved", "partially_shipped", "fully_shipped", "partially_received"].includes(row.status))
-      .slice(0, 25);
+    return openPurchaseOrders(await listPurchaseOrders());
   } catch {
     return [];
   }
@@ -266,12 +264,26 @@ export async function getReceivingReport(id: string) {
     .eq("document_type", "receiving_report")
     .eq("document_id", id)
     .order("created_at");
+  const unitResult = itemIds.length
+    ? await supabase
+      .from("inventory_units")
+      .select("id, identifier, state, hold_reason, receiving_report_item_id")
+      .in("receiving_report_item_id", itemIds)
+    : { data: [], error: null };
+  const units = unitResult.error ? [] : unitResult.data;
   return {
     ...header,
     receiving_report_items: [...(header.receiving_report_items ?? [])].sort((a, b) => a.sort_order - b.sort_order),
     discrepancies: (discrepancies ?? []) as ReceivingDiscrepancyRow[],
     movements: movements ?? [],
     events: (events ?? []) as PurchasingEventRow[],
+    units: (units ?? []) as {
+      id: string;
+      identifier: string;
+      state: string;
+      hold_reason: string | null;
+      receiving_report_item_id: string | null;
+    }[],
   };
 }
 
@@ -287,10 +299,12 @@ export type VarianceRow = {
   good_qty: number;
   damaged_qty: number;
   short_qty: number;
-  receiving_report_id: string;
-  rr_number: string;
+  receiving_report_id: string | null;
+  rr_number: string | null;
   bol_number: string;
   bill_of_lading_id: string;
+  reason: string;
+  voided_at: string | null;
 };
 
 export async function listVariances(): Promise<VarianceRow[]> {
@@ -309,9 +323,150 @@ export async function listVariances(): Promise<VarianceRow[]> {
     good_qty: Number(row.good_qty),
     damaged_qty: Number(row.damaged_qty),
     short_qty: Number(row.short_qty),
-    receiving_report_id: String(row.receiving_report_id),
-    rr_number: String(row.rr_number),
+    receiving_report_id: row.receiving_report_id ? String(row.receiving_report_id) : null,
+    rr_number: row.rr_number ? String(row.rr_number) : null,
     bol_number: String(row.bol_number),
     bill_of_lading_id: String(row.bill_of_lading_id),
+    reason: String(row.reason ?? ""),
+    voided_at: row.voided_at ? String(row.voided_at) : null,
   }));
+}
+
+const OPEN_BOL_STATUSES = ["posted", "in_transit", "arrived", "partially_received"];
+
+function money(value: number) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function joined<T>(value: T | T[] | null | undefined): T | null {
+  if (Array.isArray(value)) return value[0] ?? null;
+  return value ?? null;
+}
+
+export type OpenReceivingBill = {
+  id: string;
+  bolNumber: string;
+  poNumber: string;
+  supplierName: string;
+  status: string;
+  replacement: boolean;
+  remaining: number;
+};
+
+export async function listOpenReceivingBills(): Promise<{ ok: true; rows: OpenReceivingBill[] } | { ok: false }> {
+  try {
+    const supabase = await client();
+    const withSource = await supabase
+      .from("bills_of_lading")
+      .select("id, bol_number, status, source_discrepancy_id, purchase_orders(po_number, supplier_name), bill_of_lading_items(shipped_qty, received_qty)")
+      .in("status", OPEN_BOL_STATUSES)
+      .order("bol_number");
+    const fallback = withSource.error
+      ? await supabase
+        .from("bills_of_lading")
+        .select("id, bol_number, status, purchase_orders(po_number, supplier_name), bill_of_lading_items(shipped_qty, received_qty)")
+        .in("status", OPEN_BOL_STATUSES)
+        .order("bol_number")
+      : null;
+    const data = withSource.error ? fallback?.data : withSource.data;
+    const error = withSource.error ? fallback?.error : null;
+    if (error || !data) return { ok: false };
+    const rows = (data as {
+      id: string;
+      bol_number: string;
+      status: string;
+      source_discrepancy_id: string | null;
+      purchase_orders?: { po_number: string; supplier_name: string } | { po_number: string; supplier_name: string }[] | null;
+      bill_of_lading_items?: { shipped_qty: number; received_qty: number }[] | null;
+    }[])
+      .map((row) => {
+        const po = joined(row.purchase_orders);
+        const remaining = money(
+          (row.bill_of_lading_items ?? []).reduce((sum, line) => sum + Math.max(Number(line.shipped_qty) - Number(line.received_qty), 0), 0),
+        );
+        return {
+          id: row.id,
+          bolNumber: row.bol_number,
+          poNumber: po?.po_number ?? "",
+          supplierName: po?.supplier_name ?? "",
+          status: row.status,
+          replacement: Boolean(row.source_discrepancy_id),
+          remaining,
+        };
+      })
+      .filter((row) => row.remaining > 0);
+    return { ok: true, rows };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export type OutstandingShortageLine = {
+  bolItemId: string;
+  billId: string;
+  bolNumber: string;
+  poNumber: string;
+  supplierName: string;
+  itemName: string;
+  uom: string;
+  outstanding: number;
+  replacement: boolean;
+};
+
+export async function listOutstandingShortageLines(): Promise<{ ok: true; rows: OutstandingShortageLine[] } | { ok: false }> {
+  try {
+    const supabase = await client();
+    const [billsResult, shortsResult] = await Promise.all([
+      supabase
+        .from("bills_of_lading")
+        .select("id, bol_number, status, source_discrepancy_id, purchase_orders(po_number, supplier_name), bill_of_lading_items(id, item_name, uom, shipped_qty, received_qty)")
+        .in("status", OPEN_BOL_STATUSES),
+      supabase
+        .from("receiving_discrepancies")
+        .select("quantity, bol_item_id, receiving_report_items(bol_item_id)")
+        .eq("discrepancy_type", "short")
+        .is("voided_at", null),
+    ]);
+    if (billsResult.error || shortsResult.error) return { ok: false };
+    const claimed = new Map<string, number>();
+    for (const row of (shortsResult.data ?? []) as {
+      quantity: number;
+      bol_item_id: string | null;
+      receiving_report_items?: { bol_item_id: string } | { bol_item_id: string }[] | null;
+    }[]) {
+      const linked = joined(row.receiving_report_items);
+      const lineId = row.bol_item_id ?? linked?.bol_item_id ?? "";
+      if (!lineId) continue;
+      claimed.set(lineId, money((claimed.get(lineId) ?? 0) + Number(row.quantity)));
+    }
+    const rows: OutstandingShortageLine[] = [];
+    for (const bill of (billsResult.data ?? []) as {
+      id: string;
+      bol_number: string;
+      source_discrepancy_id: string | null;
+      purchase_orders?: { po_number: string; supplier_name: string } | { po_number: string; supplier_name: string }[] | null;
+      bill_of_lading_items?: { id: string; item_name: string; uom: string; shipped_qty: number; received_qty: number }[] | null;
+    }[]) {
+      const po = joined(bill.purchase_orders);
+      for (const line of bill.bill_of_lading_items ?? []) {
+        const outstanding = money(Number(line.shipped_qty) - Number(line.received_qty) - (claimed.get(line.id) ?? 0));
+        if (outstanding <= 0) continue;
+        rows.push({
+          bolItemId: line.id,
+          billId: bill.id,
+          bolNumber: bill.bol_number,
+          poNumber: po?.po_number ?? "",
+          supplierName: po?.supplier_name ?? "",
+          itemName: line.item_name,
+          uom: line.uom,
+          outstanding,
+          replacement: Boolean(bill.source_discrepancy_id),
+        });
+      }
+    }
+    rows.sort((a, b) => a.bolNumber.localeCompare(b.bolNumber) || a.itemName.localeCompare(b.itemName));
+    return { ok: true, rows };
+  } catch {
+    return { ok: false };
+  }
 }

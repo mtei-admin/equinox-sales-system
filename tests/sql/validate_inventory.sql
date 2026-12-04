@@ -34,6 +34,11 @@ declare
   invi_id uuid;
   atw_id uuid;
   ws_id uuid;
+  split_item uuid;
+  davao uuid;
+  cebu uuid;
+  split_line uuid;
+  split_atw uuid;
   on_hand numeric;
   reserved numeric;
   avail numeric;
@@ -63,17 +68,16 @@ begin
     'customer_id', cust,
     'lines', jsonb_build_array(jsonb_build_object('item_id', bare, 'quantity', 2, 'unit_price', 1))
   ));
-  begin
-    perform public.open_sales_order(so_id);
-    perform public._phase_inv_record('qty', 'open SO blocked when available is 0', false, 'open succeeded');
-  exception
-    when others then
-      perform public._phase_inv_record(
-        'qty', 'open SO blocked when available is 0',
-        sqlerrm ilike '%available%',
-        sqlerrm
-      );
-  end;
+  perform public.open_sales_order(so_id);
+  perform public._phase_inv_record(
+    'qty', 'short SO commits without a warehouse allocation',
+    public.inventory_committed(bare) = 2
+      and public.inventory_reserved(wh, bare) = 0
+      and public.inventory_unallocated(bare) = 2,
+    format('committed=%s reserved=%s unallocated=%s',
+      public.inventory_committed(bare), public.inventory_reserved(wh, bare), public.inventory_unallocated(bare))
+  );
+  perform public.cancel_sales_order(so_id, 'test cleanup');
 
   perform set_config('request.jwt.claim.sub', acct_id::text, true);
   begin
@@ -190,6 +194,155 @@ begin
     on_hand = 5 and reserved = 3,
     format('on_hand=%s reserved=%s', on_hand, reserved)
   );
+
+  select id into davao from public.warehouses where name = 'DAVAO (MAIN)';
+  select id into cebu from public.warehouses where name = 'CEBU';
+  insert into public.items (name, description, status)
+  values ('Split allocation item', 'DAVAO and CEBU', 'active')
+  returning id into split_item;
+
+  perform set_config('request.jwt.claim.sub', wh_id::text, true);
+  adj := public.create_inventory_adjustment(jsonb_build_object(
+    'warehouse_id', davao,
+    'lines', jsonb_build_array(jsonb_build_object('item_id', split_item, 'quantity', 10, 'direction', 'increase'))
+  ));
+  perform public.post_inventory_adjustment(adj, 'DAVAO opening');
+  adj := public.create_inventory_adjustment(jsonb_build_object(
+    'warehouse_id', cebu,
+    'lines', jsonb_build_array(jsonb_build_object('item_id', split_item, 'quantity', 10, 'direction', 'increase'))
+  ));
+  perform public.post_inventory_adjustment(adj, 'CEBU opening');
+
+  perform set_config('request.jwt.claim.sub', sales_id::text, true);
+  so_id := public.create_sales_order(jsonb_build_object(
+    'customer_id', cust,
+    'lines', jsonb_build_array(jsonb_build_object('item_id', split_item, 'quantity', 10, 'unit_price', 10))
+  ));
+  perform public.open_sales_order(so_id);
+  perform public._phase_inv_record(
+    'qty', 'SO of 10 is unallocated',
+    public.inventory_committed(split_item) = 10
+      and public.inventory_reserved(davao, split_item) = 0
+      and public.inventory_reserved(cebu, split_item) = 0
+      and public.inventory_unallocated(split_item) = 10,
+    format('committed=%s unallocated=%s', public.inventory_committed(split_item), public.inventory_unallocated(split_item))
+  );
+
+  select id into soi_id from public.sales_order_items where sales_order_id = so_id;
+  inv_id := public.create_invoice(jsonb_build_object(
+    'sales_order_id', so_id,
+    'invoice_number', 'INV-SPLIT-10',
+    'lines', jsonb_build_array(jsonb_build_object('sales_order_item_id', soi_id, 'quantity', 10, 'tax_amount', 0))
+  ));
+  perform public.post_invoice(inv_id);
+  select id into invi_id from public.invoice_items where invoice_id = inv_id;
+  atw_id := public.create_atw_document(jsonb_build_object(
+    'invoice_id', inv_id,
+    'warehouse_id', davao,
+    'document_type', 'atw',
+    'lines', jsonb_build_array(
+      jsonb_build_object('invoice_item_id', invi_id, 'warehouse_id', davao, 'quantity', 6),
+      jsonb_build_object('invoice_item_id', invi_id, 'warehouse_id', cebu, 'quantity', 4)
+    )
+  ));
+  perform public.release_atw_document(atw_id);
+  perform public._phase_inv_record(
+    'qty', 'ATW lines allocate 6 DAVAO and 4 CEBU',
+    public.inventory_on_hand(davao, split_item) = 10
+      and public.inventory_on_hand(cebu, split_item) = 10
+      and public.inventory_reserved(davao, split_item) = 6
+      and public.inventory_reserved(cebu, split_item) = 4
+      and public.inventory_committed(split_item) = 10
+      and public.inventory_unallocated(split_item) = 0
+      and public.inventory_available(davao, split_item) = 4
+      and public.inventory_available(cebu, split_item) = 6,
+    format('davao reserved=%s cebu reserved=%s committed=%s',
+      public.inventory_reserved(davao, split_item),
+      public.inventory_reserved(cebu, split_item),
+      public.inventory_committed(split_item))
+  );
+
+  split_atw := atw_id;
+  select line.id into split_line
+  from public.atw_document_items as line
+  where line.atw_id = split_atw
+    and line.warehouse_id = davao;
+
+  perform set_config('request.jwt.claim.sub', wh_id::text, true);
+  ws_id := public.create_withdrawal_slip(jsonb_build_object(
+    'atw_id', atw_id,
+    'warehouse_id', davao,
+    'lines', jsonb_build_array(jsonb_build_object('atw_item_id', split_line, 'quantity', 2))
+  ));
+  perform public._phase_inv_record(
+    'qty', 'draft partial WS does not release',
+    public.inventory_on_hand(davao, split_item) = 10
+      and public.inventory_reserved(davao, split_item) = 6
+      and public.inventory_committed(split_item) = 10,
+    format('on_hand=%s reserved=%s', public.inventory_on_hand(davao, split_item), public.inventory_reserved(davao, split_item))
+  );
+
+  perform public.issue_withdrawal_slip(ws_id);
+  perform public._phase_inv_record(
+    'qty', 'issue releases 2 at DAVAO once',
+    public.inventory_on_hand(davao, split_item) = 8
+      and public.inventory_on_hand(cebu, split_item) = 10
+      and public.inventory_reserved(davao, split_item) = 4
+      and public.inventory_reserved(cebu, split_item) = 4
+      and public.inventory_committed(split_item) = 8
+      and public.inventory_unallocated(split_item) = 0
+      and public.inventory_available(davao, split_item) = 4
+      and public.inventory_available(cebu, split_item) = 6
+      and (select count(*) from public.inventory_movements where source_id = ws_id and quantity < 0) = 1,
+    format('davao on_hand=%s reserved=%s cebu on_hand=%s reserved=%s committed=%s',
+      public.inventory_on_hand(davao, split_item), public.inventory_reserved(davao, split_item),
+      public.inventory_on_hand(cebu, split_item), public.inventory_reserved(cebu, split_item),
+      public.inventory_committed(split_item))
+  );
+
+  begin
+    perform public.issue_withdrawal_slip(ws_id);
+    perform public._phase_inv_record('qty', 'repeated issue is rejected', false, 'issued twice');
+  exception
+    when others then
+      perform public._phase_inv_record(
+        'qty', 'repeated issue is rejected',
+        sqlerrm ilike '%draft%'
+          and public.inventory_on_hand(davao, split_item) = 8
+          and public.inventory_committed(split_item) = 8
+          and (select count(*) from public.inventory_movements where source_id = ws_id and quantity < 0) = 1,
+        sqlerrm
+      );
+  end;
+
+  perform public.cancel_withdrawal_slip(ws_id, 'put the two back');
+  perform public._phase_inv_record(
+    'qty', 'cancel restores DAVAO on hand and the commitment',
+    public.inventory_on_hand(davao, split_item) = 10
+      and public.inventory_on_hand(cebu, split_item) = 10
+      and public.inventory_reserved(davao, split_item) = 6
+      and public.inventory_reserved(cebu, split_item) = 4
+      and public.inventory_committed(split_item) = 10
+      and (select count(*) from public.inventory_movements where source_id = ws_id and quantity > 0) = 1,
+    format('davao on_hand=%s reserved=%s committed=%s',
+      public.inventory_on_hand(davao, split_item),
+      public.inventory_reserved(davao, split_item),
+      public.inventory_committed(split_item))
+  );
+
+  begin
+    perform public.cancel_withdrawal_slip(ws_id, 'again');
+    perform public._phase_inv_record('qty', 'repeated cancel is rejected', false, 'cancelled twice');
+  exception
+    when others then
+      perform public._phase_inv_record(
+        'qty', 'repeated cancel is rejected',
+        sqlerrm ilike '%cannot be cancelled%'
+          and public.inventory_on_hand(davao, split_item) = 10
+          and (select count(*) from public.inventory_movements where source_id = ws_id) = 2,
+        sqlerrm
+      );
+  end;
 
   if exists (select 1 from public._phase_inv_results where passed = false) then
     raise exception 'inventory validation failed: %',

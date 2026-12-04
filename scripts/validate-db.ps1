@@ -86,8 +86,20 @@ try {
   Invoke-PsqlFile -Database "equinox_phase1" -FilePath (Join-Path $root "tests\sql\validate_ws.sql")
   Invoke-PsqlFile -Database "equinox_phase1" -FilePath (Join-Path $root "tests\sql\validate_inventory.sql")
   Invoke-PsqlFile -Database "equinox_phase1" -FilePath (Join-Path $root "tests\sql\validate_purchasing.sql")
+  Invoke-PsqlFile -Database "equinox_phase1" -FilePath (Join-Path $root "tests\sql\validate_variances.sql")
+  Invoke-PsqlFile -Database "equinox_phase1" -FilePath (Join-Path $root "tests\sql\validate_quotations.sql")
+  Invoke-PsqlFile -Database "equinox_phase1" -FilePath (Join-Path $root "tests\sql\validate_customers.sql")
+  Invoke-PsqlFile -Database "equinox_phase1" -FilePath (Join-Path $root "tests\sql\validate_master_import.sql")
 
-  Write-Host "PHASE 1-7 + INVENTORY + PURCHASING DATABASE VALIDATION PASSED"
+  $env:EQUINOX_PG_PORT = "$port"
+  $env:EQUINOX_PG_BIN = $pgBin
+  Write-Host "APPLY xlsx import roundtrip"
+  Push-Location $root
+  & npx vitest run tests/imports/xlsx-roundtrip.test.ts
+  if ($LASTEXITCODE -ne 0) { throw "xlsx import roundtrip failed" }
+  Pop-Location
+
+  Write-Host "PHASE 1-7 + INVENTORY + PURCHASING + VARIANCE + QUOTATION + CUSTOMER + IMPORT DATABASE VALIDATION PASSED"
   exit 0
 }
 finally {

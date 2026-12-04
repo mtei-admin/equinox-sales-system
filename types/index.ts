@@ -53,6 +53,7 @@ export type ModuleKey =
   | "receiving-reports"
   | "variances"
   | "users"
+  | "quotations"
   | "sales-orders"
   | "invoices"
   | "atw-dr"

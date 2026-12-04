@@ -1,4 +1,4 @@
-import { Card, PageHeader, PrimaryLink } from "@/components/page-header";
+import { Card, PageHeader, PrimaryLink, SecondaryLink } from "@/components/page-header";
 import { DataTable, EmptyState } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { Can } from "@/components/can";
@@ -19,11 +19,16 @@ export default async function CustomersPage({
     <>
       <PageHeader
         title="Customers"
-        description="Billing address and TIN are snapshotted onto sales orders. Inactive customers remain in history."
+        description="Delivery and billing addresses, terms, and contacts are master data. An ATW/DR keeps the delivery address saved on that document. Customers without an open or closed sales order for three calendar months are marked inactive."
         actions={
-          <Can permission="customers.write">
-            <PrimaryLink href="/customers/new">New customer</PrimaryLink>
-          </Can>
+          <>
+            <Can permission="imports.manage">
+              <SecondaryLink href="/customers/import">Import</SecondaryLink>
+            </Can>
+            <Can permission="customers.write">
+              <PrimaryLink href="/customers/new">New customer</PrimaryLink>
+            </Can>
+          </>
         }
       />
       <Card>

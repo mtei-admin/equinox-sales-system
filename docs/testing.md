@@ -17,7 +17,7 @@
 - Remaining is computed per invoice line (not shared across lines).
 - ATW/DR requires a posted invoice. Warehouse and accounting cannot create ATW/DR.
 - Withdrawal slip copies every ATW/DR line at the same quantity; partial or mismatched qty is rejected.
-- Exactly one non-cancelled withdrawal slip per ATW/DR. A cancelled slip frees the ATW/DR for a replacement.
+- A withdrawal slip may issue part of an ATW/DR line. Issued quantities on non-cancelled slips cannot exceed the line. A cancelled slip no longer counts.
 - `create_withdrawal_slip` locks the ATW header and lines (`FOR UPDATE`). Concurrent duplicate creates: one succeeds, one fails.
 - Warehouse and admin write WS; sales and accounting cannot.
 - Draft withdrawal slips can be edited (remarks); issued/cancelled cannot.
@@ -38,6 +38,11 @@
 - Cancel WS then create replacement: allowed.
 - Accounting `create_sales_order` RPC: rejected.
 - Purchasing SQL (`tests/sql/validate_purchasing.sql`): full and partial ship/receive, short, damaged, excess, double post, overlapping BOL post, receiving cancellation reversal, and unresolved shortage.
+- Variance SQL (`tests/sql/validate_variances.sql`): the 100 / 60 / 25 receipt, shortage with no further receipt, a credit of 6 then 9, a blank shortage settlement that leaves incoming unchanged, damaged-serial withdrawal, supplier return, one replacement bill, and accepted versus rejected receipt reversal.
+- Quotation SQL (`tests/sql/validate_quotations.sql`): a quotation create and edit leave committed quantity unchanged, repeated conversion returns one draft sales order, direct sales-order creation still works, and opening the converted order commits its quantity.
+- Customer SQL (`tests/sql/validate_customers.sql`): existing contact numbers stay, more numbers can be added, a custom term requires a value, an ATW/DR delivery address stays on the document, open or closed sales orders drive the three-month inactivity boundary, and sales can create and edit customers and items without suppliers, warehouses, users, stock, or Excel import.
+- Master import SQL (`tests/sql/validate_master_import.sql`): an administrator creates and updates customers and items atomically, a repeated batch returns the same result, and a direct sales request is denied.
+- Import workbooks (`tests/imports/xlsx-roundtrip.test.ts`) and report exports (`tests/reports/export.test.ts`): blank cells keep the saved value, CLEAR removes only the supplied optional value, and Excel/PDF exports use the stock and report figures for the active filters.
 
 ## Commands
 

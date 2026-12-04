@@ -10,10 +10,15 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   const customer = await getCustomer(id);
   if (!customer) notFound();
 
+  const terms = customer.payment_term === "CUSTOM"
+    ? customer.payment_term_custom || "—"
+    : customer.payment_term || "—";
   const fields = [
     ["TIN", customer.tin_number ?? "—"],
     ["Contact", customer.contact_person ?? "—"],
     ["Phone", customer.contact_numbers?.length ? customer.contact_numbers.join(", ") : customer.contact_number ?? "—"],
+    ["Terms", terms],
+    ["Delivery address", customer.delivery_address ?? "—"],
     ["Billing address", customer.billing_address ?? "—"],
   ];
 

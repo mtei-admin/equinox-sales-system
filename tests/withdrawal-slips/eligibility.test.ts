@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertCanCreateWithdrawalSlip,
   assertCanUpdateWithdrawalSlip,
-  assertWsQuantitiesMatchAtw,
+  assertWsQuantitiesWithinAllocation,
   atwHasActiveWithdrawalSlip,
   atwLookupMatches,
   isUuid,
@@ -16,32 +16,33 @@ const atwLines = [
 ];
 
 describe("withdrawal slip from ATW/DR", () => {
-  it("copies every ATW/DR line at the same quantity", () => {
+  it("accepts a partial quantity and rejects a quantity above the line", () => {
     expect(() =>
-      assertWsQuantitiesMatchAtw(atwLines, [
-        { atw_item_id: pipe, quantity: 10 },
+      assertWsQuantitiesWithinAllocation(atwLines, [{ atw_item_id: pipe, quantity: 2 }]),
+    ).not.toThrow();
+    expect(() =>
+      assertWsQuantitiesWithinAllocation(atwLines, [
+        { atw_item_id: pipe, quantity: 11 },
         { atw_item_id: wire, quantity: 5 },
+      ]),
+    ).toThrow(/must match the ATW\/DR line or be lower/);
+  });
+
+  it("allows another slip only while quantity remains", () => {
+    expect(() => assertCanCreateWithdrawalSlip("released", atwLines)).not.toThrow();
+    expect(() => assertCanCreateWithdrawalSlip("draft", atwLines)).toThrow(/released ATW/);
+    expect(() => assertCanCreateWithdrawalSlip("cancelled", atwLines)).toThrow(/released ATW/);
+    expect(() =>
+      assertCanCreateWithdrawalSlip("released", [
+        { id: pipe, quantity: 10, withdrawn: 10 },
+        { id: wire, quantity: 5, withdrawn: 5 },
+      ]),
+    ).toThrow(/already has a withdrawal slip/);
+    expect(() =>
+      assertCanCreateWithdrawalSlip("released", [{ id: pipe, quantity: 6, withdrawn: 2 }], [
+        { atw_item_id: pipe, quantity: 2 },
       ]),
     ).not.toThrow();
-  });
-
-  it("rejects a partial copy or a quantity that does not match the ATW/DR line", () => {
-    expect(() =>
-      assertWsQuantitiesMatchAtw(atwLines, [{ atw_item_id: pipe, quantity: 10 }]),
-    ).toThrow(/copy every ATW/);
-    expect(() =>
-      assertWsQuantitiesMatchAtw(atwLines, [
-        { atw_item_id: pipe, quantity: 9 },
-        { atw_item_id: wire, quantity: 5 },
-      ]),
-    ).toThrow(/must match ATW\/DR quantity 10/);
-  });
-
-  it("allows create only on a released ATW/DR that has no active slip", () => {
-    expect(() => assertCanCreateWithdrawalSlip("released", false, atwLines)).not.toThrow();
-    expect(() => assertCanCreateWithdrawalSlip("draft", false, atwLines)).toThrow(/released ATW/);
-    expect(() => assertCanCreateWithdrawalSlip("cancelled", false, atwLines)).toThrow(/released ATW/);
-    expect(() => assertCanCreateWithdrawalSlip("released", true, atwLines)).toThrow(/already has a withdrawal slip/);
   });
 
   it("treats a cancelled slip as no longer occupying the ATW/DR", () => {

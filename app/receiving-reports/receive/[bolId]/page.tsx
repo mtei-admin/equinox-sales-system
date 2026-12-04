@@ -17,7 +17,7 @@ export default async function ReceiveBillPage({ params }: { params: Promise<{ bo
     <>
       <PageHeader
         title={`Receiving report for ${bill.bol_number}`}
-        description={[po?.supplier_name, po?.po_number, bill.bol_number].filter(Boolean).join(" · ")}
+        description={`${[po?.supplier_name, po?.po_number, bill.bol_number].filter(Boolean).join(" · ")}. Choose exactly one warehouse for this receipt.`}
       />
       <ReceivingReportForm billOfLadingId={bill.id} lines={bill.bill_of_lading_items} users={users} warehouses={warehouses} />
     </>

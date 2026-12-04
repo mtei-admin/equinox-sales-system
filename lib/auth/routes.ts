@@ -18,8 +18,10 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: "/api/users/invite", access: "users.manage" },
   { prefix: "/api/users/reset-password", access: "users.manage" },
   { prefix: "/users", access: "users.manage" },
+  { prefix: "/customers/import", access: "imports.manage" },
   { prefix: "/customers/new", access: "customers.write" },
   { prefix: "/customers", access: "customers.read" },
+  { prefix: "/items/import", access: "imports.manage" },
   { prefix: "/items/new", access: "items.write" },
   { prefix: "/items", access: "items.read" },
   { prefix: "/suppliers/new", access: "suppliers.write" },
@@ -33,6 +35,8 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: "/receiving-reports/receive", access: "receiving-reports.write" },
   { prefix: "/receiving-reports/new", access: "receiving-reports.write" },
   { prefix: "/receiving-reports", access: "receiving-reports.read" },
+  { prefix: "/quotations/new", access: "quotations.write" },
+  { prefix: "/quotations", access: "quotations.read" },
   { prefix: "/sales-orders/new", access: "sales-orders.write" },
   { prefix: "/sales-orders", access: "sales-orders.read" },
   { prefix: "/invoices/new", access: "invoices.write" },
@@ -67,6 +71,7 @@ export function accessForPath(pathname: string): RouteAccess {
   if (/^\/suppliers\/[^/]+\/edit$/.test(pathname)) return "suppliers.write";
   if (/^\/purchase-orders\/[^/]+\/edit$/.test(pathname)) return "purchase-orders.write";
   if (/^\/items\/[^/]+\/edit$/.test(pathname)) return "items.write";
+  if (/^\/quotations\/[^/]+\/edit$/.test(pathname)) return "quotations.write";
   if (/^\/sales-orders\/[^/]+\/edit$/.test(pathname)) return "sales-orders.write";
   if (/^\/withdrawal-slips\/[^/]+\/edit$/.test(pathname)) return "withdrawal-slips.write";
   if (/^\/inventory\/adjustments\/[^/]+\/edit$/.test(pathname)) return "inventory.write";
