@@ -33,7 +33,7 @@ export default async function EditQuotationPage({ params }: { params: Promise<{ 
         currentUserId={profile.id}
         order={{ ...quote, sales_order_items: quote.quotation_items }}
         persist={saveQuotation}
-        savedPath={(savedId) => `/quotations/${savedId}`}
+        savedHref="/quotations"
         footnote={footnote}
       />
     </>

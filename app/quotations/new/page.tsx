@@ -25,7 +25,7 @@ export default async function NewQuotationPage() {
         employees={employees}
         currentUserId={profile.id}
         persist={saveQuotation}
-        savedPath={(id) => `/quotations/${id}`}
+        savedHref="/quotations"
         footnote={footnote}
       />
     </>

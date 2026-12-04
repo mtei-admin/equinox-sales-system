@@ -66,7 +66,7 @@ export function SalesOrderForm({
   currentUserId,
   order,
   persist,
-  savedPath,
+  savedHref,
   footnote,
 }: {
   customers: CustomerRow[];
@@ -78,7 +78,7 @@ export function SalesOrderForm({
     sales_order_items: Pick<SalesOrderItemRow, "item_id" | "quantity" | "unit_price" | "uom" | "model" | "serial_no" | "barcode" | "description">[];
   };
   persist?: (formData: FormData) => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
-  savedPath?: (id: string) => string;
+  savedHref?: string;
   footnote?: string;
 }) {
   const router = useRouter();
@@ -149,7 +149,7 @@ export function SalesOrderForm({
       setPending(false);
       return;
     }
-    router.push((savedPath ?? ((id: string) => `/sales-orders/${id}`))(result.id));
+    router.push(`${savedHref ?? "/sales-orders"}/${result.id}`);
     router.refresh();
   }
 
