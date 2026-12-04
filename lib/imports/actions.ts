@@ -134,18 +134,18 @@ async function commitKind(kind: ImportKind, formData: FormData): Promise<CommitR
   }
 }
 
-export function previewCustomerImport(formData: FormData) {
+export async function previewCustomerImport(formData: FormData) {
   return previewKind("customer", formData);
 }
 
-export function commitCustomerImport(formData: FormData) {
+export async function commitCustomerImport(formData: FormData) {
   return commitKind("customer", formData);
 }
 
-export function previewItemImport(formData: FormData) {
+export async function previewItemImport(formData: FormData) {
   return previewKind("item", formData);
 }
 
-export function commitItemImport(formData: FormData) {
+export async function commitItemImport(formData: FormData) {
   return commitKind("item", formData);
 }
